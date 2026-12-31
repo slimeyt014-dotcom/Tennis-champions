@@ -1,5 +1,6 @@
 /* Сервер игры по сети. Запуск: node server.js (нужен Node.js 18 или новее, устанавливать больше ничего не надо).
-   Раздаёт файлы игры и пересылает сообщения между игроками одной комнаты. Ничего не хранит. */
+   Раздаёт файлы игры и пересылает сообщения между игроками одной комнаты.
+   Считает, сколько людей в игре (страница /online). Цифры живут в памяти: перезапуск сервера начинает счёт заново. */
 'use strict';
 const http = require('http'), fs = require('fs'), path = require('path'), os = require('os'), crypto = require('crypto'), zlib = require('zlib');
 const PORT = +process.env.PORT || 8080, ROOT = __dirname, MAX_MSG = 16384, MAX_ROOM = 8, MAX_ALL = 2000, RATE = 120;
@@ -10,9 +11,29 @@ const lan = () => Object.values(os.networkInterfaces()).flat().filter(a => a && 
 const packs = new Map();
 const pack = (f, tag) => { const c = packs.get(f); if (c && c.tag === tag) return c.z; const z = fs.promises.readFile(f).then(b => new Promise((ok, no) => zlib.gzip(b, { level: 6 }, (e, d) => e ? no(e) : ok(d)))); packs.set(f, { tag, z }); z.catch(() => packs.delete(f)); return z; };
 
+/* --- Кто сейчас в игре. Только числа: ни имён, ни адресов --- */
+const ZONE = process.env.TZ_NAME || 'Europe/Chisinau', HERE = 70000, seen = new Map(), log = [], days = {}, T0 = Date.now(), sum = { visits: 0, fresh: 0, phone: 0, pc: 0, peak: 0 };
+const day = t => new Date(t).toLocaleDateString('sv-SE', { timeZone: ZONE }), clock = t => t ? new Date(t).toLocaleString('ru-RU', { timeZone: ZONE, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+const nowIn = () => { let n = 0; for (const v of seen.values()) if (v.on) n++; return n; };
+const sweep = () => { const t = Date.now(); for (const [k, v] of seen) { if (v.on && t - v.at > HERE) { v.on = false; v.row.out = v.at; } if (!v.on && t - v.at > 6 * 3600000) seen.delete(k); } };
+setInterval(sweep, 10000).unref();
+function hit(url) {
+  const q = new URLSearchParams(url.split('?')[1] || ''), id = q.get('i') || '', t = Date.now(); if (!/^[a-f0-9]{16}$/.test(id)) return false; let v = seen.get(id);
+  if (q.get('e')) { if (v && v.on) { v.on = false; v.at = t; v.row.out = t; } return true; }
+  if (!v) {
+    if (seen.size >= 5000) return false; const phone = q.get('d') === 'p', fresh = q.get('n') === '1', D = days[day(t)] = days[day(t)] || { visits: 0, fresh: 0 };
+    v = { row: { in: t, out: 0, phone, fresh } }; seen.set(id, v); log.unshift(v.row); if (log.length > 40) log.pop(); sum.visits++; sum[phone ? 'phone' : 'pc']++; D.visits++; if (fresh) { sum.fresh++; D.fresh++; }
+  }
+  v.on = true; v.at = t; v.row.out = 0; sum.peak = Math.max(sum.peak, nowIn()); return true;
+}
+const stat = () => { sweep(); return { now: nowIn(), today: days[day(Date.now())] || { visits: 0, fresh: 0 }, since: clock(T0), all: sum, days, last: log.map(r => ({ came: clock(r.in), left: clock(r.out), device: r.phone ? 'телефон' : 'компьютер', first: r.fresh })) }; };
+const statPage = () => { const s = stat(), c = (n, t) => `<div><b>${n}</b>${t}</div>`; return `<!DOCTYPE html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><meta http-equiv="refresh" content="15"><title>Сейчас в игре: ${s.now}</title><style>body{margin:0;background:#0e3d2f;color:#fff;font:17px/1.4 system-ui,sans-serif;padding:24px 16px}main{max-width:640px;margin:auto}h1{font-size:22px;margin:0 0 16px}.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}.g div{background:#0a2c20;border-radius:12px;padding:14px;color:#cfe6dc}.g b{display:block;font-size:38px;line-height:1.1;color:#fff}.g div:first-child{background:#dcf047;color:#0c211a}.g div:first-child b{color:#0c211a}h2{font-size:18px;margin:26px 0 8px}table{width:100%;border-collapse:collapse;font-size:15px}td,th{text-align:left;padding:7px 6px;border-bottom:1px solid #ffffff24;font-variant-numeric:tabular-nums}p{color:#cfe6dc;font-size:14px}</style><main><h1>Tennis Champions 3D</h1><div class="g">${c(s.now, 'сейчас в игре') + c(s.today.visits, 'посещений сегодня') + c(s.today.fresh, 'новых сегодня') + c(s.all.visits, 'всего') + c(s.all.peak, 'рекорд онлайн') + c(s.all.phone + ' / ' + s.all.pc, 'телефон / компьютер')}</div><h2>Кто заходил</h2>${s.last.length ? '<table><tr><th>Зашёл<th>Вышел<th>Устройство<th></tr>' + s.last.map(r => `<tr><td>${r.came}<td>${r.left || 'сейчас в игре'}<td>${r.device}<td>${r.first ? 'впервые' : ''}</tr>`).join('') + '</table>' : '<p>Пока никого не было.</p>'}<p>Счёт идёт с ${s.since}. После сна или обновления сервера он начинается заново. Страница обновляется сама.</p></main></html>`; };
+
 const server = http.createServer((q, r) => {
   let p; try { p = decodeURIComponent(q.url.split('?')[0]); } catch (e) { r.writeHead(400); return r.end(); }
   if (p === '/net.json') { r.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return r.end(JSON.stringify({ tennis: 1, lan: lan().map(a => `http://${a}:${PORT}`) })); }
+  if (p === '/hit') { if (q.method !== 'POST') { r.writeHead(405, { allow: 'POST' }); return r.end(); } q.resume(); r.writeHead(sameHost(q) && hit(q.url) ? 204 : 400, { 'cache-control': 'no-store' }); return r.end(); }
+  if (p === '/online' || p === '/online.json') { const j = p !== '/online'; r.writeHead(200, { 'content-type': j ? 'application/json; charset=utf-8' : 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); return r.end(j ? JSON.stringify(stat()) : statPage()); }
   const f = path.normalize(path.join(ROOT, p === '/' ? 'index.html' : p)), rel = path.relative(ROOT, f), type = TYPES[path.extname(f)];
   if (rel.startsWith('..') || path.isAbsolute(rel) || rel.split(path.sep).some(s => s.startsWith('.') || s === 'node_modules') || !type || rel === 'server.js') { r.writeHead(404); return r.end('Не найдено'); }
   fs.stat(f, (e, s) => {
