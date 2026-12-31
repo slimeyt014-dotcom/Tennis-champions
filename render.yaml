@@ -1,0 +1,10 @@
+# Настройки для render.com: бесплатный сервер игры
+services:
+  - type: web
+    name: tennis-champions
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /net.json
