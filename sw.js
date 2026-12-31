@@ -2,8 +2,8 @@
 'use strict';
 const FILES = {
  "index.html": "6681df1e7755",
- "style.css": "91d96f1a20b8",
- "script.js": "e648437eedd8",
+ "style.css": "da0eeaa01ae5",
+ "script.js": "10936b6a222d",
  "manifest.webmanifest": "2129db820f2e",
  "lib/three.min.js": "170c6789f432",
  "fonts/sofia-sans-cyrillic-wght-normal.woff2": "292d82dc1d98",
