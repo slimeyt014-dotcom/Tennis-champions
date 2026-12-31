@@ -56,6 +56,7 @@ class Conn {
 /* Проверка содержимого: только простые данные ограниченной глубины и размера */
 const okVal = (v, d = 0, c = { n: 0 }) => { if (++c.n > 1500 || d > 7) return false; if (v === null || typeof v === 'boolean') return true; if (typeof v === 'number') return Number.isFinite(v); if (typeof v === 'string') return v.length <= 400; if (Array.isArray(v)) return v.every(x => okVal(x, d + 1, c)); if (typeof v !== 'object') return false; return Object.keys(v).every(k => /^[A-Za-z][A-Za-z0-9]{0,11}$/.test(k) && k !== 'constructor' && okVal(v[k], d + 1, c)); };
 const isObj = o => o && typeof o === 'object' && !Array.isArray(o);
+const toOne = (R, m, id, o) => { const x = R.get(id); if (x && x !== m && x.c) x.c.send(o); };
 const cast = (R, m, o) => { for (const x of R.values()) if (x !== m && x.c) x.c.send(o); };
 function leave(m) { const R = rooms.get(m.room); clearTimeout(m.tm); if (R && R.get(m.id) === m) { R.delete(m.id); cast(R, m, { t: 'l', id: m.id }); if (!R.size) rooms.delete(m.room); } if (m.c && m.c.m === m) m.c.m = null; m.c = null; }
 function onEnd(c) { const m = c.m; if (!m || m.c !== c) return; m.c = null; const R = rooms.get(m.room); if (!R) return; if (m.room === 'lobby' || c.code === 1000) return leave(m); cast(R, m, { t: 'a', id: m.id, on: 0 }); m.tm = setTimeout(() => leave(m), AWAY); }
@@ -68,7 +69,7 @@ function onMsg(c, txt) {
     if (me) { clearTimeout(me.tm); const old = me.c; me.c = c; c.m = me; if (old && old !== c) { old.m = null; old.close(1000); } } else { if (R.size >= (m.room === 'lobby' ? 200 : MAX_ROOM)) return c.send({ t: 'full' }); me = { id: crypto.randomBytes(8).toString('hex'), key: crypto.randomBytes(16).toString('hex'), room: m.room, d: {}, c, tm: 0 }; R.set(me.id, me); c.m = me; }
     c.send({ t: 'all', id: me.id, k: me.key, room: m.room, back: back ? 1 : 0, peers: [...R.values()].filter(x => x !== me).map(x => [x.id, x.d, x.c ? 1 : 0]) }); cast(R, me, back ? { t: 'a', id: me.id, on: 1 } : { t: 'j', id: me.id }); return;
   }
-  if (m.t === 'p') { const x = c.m; if (!x || !isObj(m.d) || Object.keys(m.d).length > 40 || !okVal(m.d)) return; const d = Object.assign(Object.create(null), x.d); for (const k of Object.keys(m.d)) if (m.d[k] === null) delete d[k]; else d[k] = m.d[k]; if (JSON.stringify(d).length > MAX_MSG) return; x.d = d; cast(rooms.get(x.room), x, { t: 'p', id: x.id, d: m.d }); return; }
+  if (m.t === 'p') { const x = c.m; if (!x || !isObj(m.d) || Object.keys(m.d).length > 40 || !okVal(m.d)) return; const d = Object.assign(Object.create(null), x.d); for (const k of Object.keys(m.d)) if (m.d[k] === null) delete d[k]; else d[k] = m.d[k]; if (JSON.stringify(d).length > MAX_MSG) return; x.d = d; const o = { t: 'p', id: x.id, d: m.d }; /* «to»: положение гостя нужно только хозяину комнаты */ typeof m.to === 'string' ? toOne(rooms.get(x.room), x, m.to, o) : cast(rooms.get(x.room), x, o); return; }
   if (m.t === 'leave') { if (c.m) leave(c.m); return; } c.close(1008);
 }
 const sameHost = q => { const o = q.headers.origin; if (!o) return true; try { return new URL(o).host === q.headers.host; } catch (e) { return false; } };
