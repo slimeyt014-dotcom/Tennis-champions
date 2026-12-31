@@ -3810,9 +3810,11 @@ const Shell = {
     addEventListener('beforeinstallprompt', e => { e.preventDefault(); this.ask = e; this.paint(); });
     addEventListener('appinstalled', () => { this.ask = null; this.done = true; this.paint(); });
     const had = !!navigator.serviceWorker.controller; let once = false;
-    /* Новая версия включается только с заставки: посреди матча страница не перезагрузится */
-    const swap = this.swap = () => { const w = this.reg && this.reg.waiting; if (w && had && UI.cur === 'title') w.postMessage('go'); };
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (!had || once || UI.cur !== 'title') return; once = true; location.reload(); });
+    /* Новая версия включается с заставки или когда игрок вернулся в меню игры из другого приложения: посреди матча страница не перезагрузится */
+    let back = false, seen = Date.now(); const calm = () => UI.cur === 'title' || back && UI.cur === 'menu' && !Net.room && !Finder.on && (!App.match || App.match.mode === 'demo');
+    const swap = this.swap = () => { const w = this.reg && this.reg.waiting; if (w && had && calm()) w.postMessage('go'); };
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { back = false; return; } back = true; setTimeout(() => { back = false; }, 20000); swap(); if (this.reg && Date.now() - seen > 60000) { seen = Date.now(); this.reg.update().catch(() => { }); } });
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (!had || once || !calm()) return; once = true; location.reload(); });
     navigator.serviceWorker.addEventListener('message', e => { if (e.data === 'full') { this.ready = true; if (UI.cur === 'settings') this.paint(); } });
     navigator.serviceWorker.register('sw.js').then(r => {
       this.reg = r; swap(); if (had) r.update().catch(() => { }); r.addEventListener('updatefound', () => { const w = r.installing; if (w) w.addEventListener('statechange', () => { if (w.state === 'installed') swap(); }); });
