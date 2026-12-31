@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Tennis Champions 3D</title>
+<meta name="claude:search" content="Трёхмерная игра про большой теннис в браузере: матчи против компьютера, карьера, турниры, тренировка, пары, игра вдвоём на одном устройстве и по сети с другом по приглашению. Игрок бегает по корту, подаёт и бьёт с подкруткой; мяч летит по физике, счёт ведётся по теннисным правилам. Мультяшные теннисисты и зрители, судья объявляет счёт голосом. Четыре корта, восемь игроков, клавиатура, мышь и сенсорное управление. 3D tennis sports game.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0e3d2f">
+<script>/*app*/if(/^http/.test(location.protocol))document.head.insertAdjacentHTML('beforeend','<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icons/icon-192.png"><link rel="apple-touch-icon" href="icons/icon-180.png"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Tennis 3D"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">')</script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="game" aria-label="Теннисный корт"></canvas>
+
+<div id="hud" hidden>
+  <div id="score" aria-live="polite"></div>
+  <button id="pauseBtn" data-act="pause" aria-label="Пауза"><svg viewBox="0 0 24 24"><path d="M7 4v16M17 4v16" stroke="currentColor" stroke-width="5"/></svg></button>
+  <div id="speed"><b>0</b> км/ч</div>
+  <div id="note" role="status"></div>
+  <div id="shot"></div>
+  <div id="hint" hidden></div>
+  <div id="gauge"><i></i></div>
+  <div id="bubMe" class="bub"></div><div id="bubOp" class="bub"></div>
+  <button id="emo" data-act="emo" aria-label="Реплики"><svg viewBox="0 0 24 24"><path d="M3 4h18v12H11l-5 5v-5H3z" fill="currentColor"/></svg></button><div id="emoList" hidden></div>
+  <div id="stam" class="stam"><b></b><span><i></i></span></div>
+  <div id="stam2" class="stam" hidden><b></b><span><i></i></span></div>
+</div>
+<svg id="trace" aria-hidden="true"><polyline points=""/></svg>
+<div id="pads"><div id="pad1" class="pad" hidden></div><div id="pad2" class="pad flip" hidden></div></div>
+
+<main id="screen" hidden></main>
+<div id="card" role="status"></div>
+<div id="rep" hidden></div>
+<div id="say" role="status" aria-live="off"></div>
+<div id="talk" role="status" hidden></div>
+<div id="spec" hidden></div>
+<div id="sstat" hidden></div>
+<div id="show" hidden></div>
+<div id="netmsg" role="status" hidden></div>
+<div id="toast" role="status"></div>
+<div id="reward" role="dialog" aria-label="Награда" hidden></div>
+<div id="sys" hidden></div>
+<div id="netst" role="status" hidden></div>
+<div id="fps" aria-hidden="true" hidden></div>
+<div id="vs" hidden></div>
+<div id="wait" role="status" hidden>Игроки выходят на корт…</div>
+
+<div id="load">
+  <div class="logo"><span>TENNIS</span><strong>CHAMPIONS</strong><em>3D</em></div>
+  <div class="bar"><i></i></div>
+  <p>Загрузка</p>
+  <noscript>Для игры нужен JavaScript.</noscript>
+</div>
+
+<script src="lib/three.min.js"></script>
+<script src="script.js"></script>
+</body>
+</html>

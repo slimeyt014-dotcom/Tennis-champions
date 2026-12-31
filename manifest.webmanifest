@@ -1,0 +1,20 @@
+{
+  "id": "./",
+  "name": "Tennis Champions 3D",
+  "short_name": "Tennis 3D",
+  "description": "Трёхмерный теннис: матчи, карьера, турниры, игра с другом по сети",
+  "lang": "ru",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#0e3d2f",
+  "theme_color": "#0e3d2f",
+  "categories": ["games", "sports"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-mask-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

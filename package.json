@@ -1,0 +1,13 @@
+{
+  "name": "tennis-champions-3d",
+  "version": "3.0.0",
+  "private": true,
+  "description": "Tennis Champions 3D: игра и сервер для игры по сети",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test tests/score.test.js && node tests/server.check.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

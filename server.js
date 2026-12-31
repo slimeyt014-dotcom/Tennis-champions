@@ -1,0 +1,83 @@
+/* Сервер игры по сети. Запуск: node server.js (нужен Node.js 18 или новее, устанавливать больше ничего не надо).
+   Раздаёт файлы игры и пересылает сообщения между игроками одной комнаты. Ничего не хранит. */
+'use strict';
+const http = require('http'), fs = require('fs'), path = require('path'), os = require('os'), crypto = require('crypto'), zlib = require('zlib');
+const PORT = +process.env.PORT || 8080, ROOT = __dirname, MAX_MSG = 16384, MAX_ROOM = 8, MAX_ALL = 2000, RATE = 120;
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.md': 'text/plain; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.webmanifest': 'application/manifest+json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg' };
+const lan = () => Object.values(os.networkInterfaces()).flat().filter(a => a && a.family === 'IPv4' && !a.internal).map(a => a.address);
+
+/* Сжатые копии файлов: каждый файл сжимается один раз и хранится в памяти (вся игра — около 15 МБ) */
+const packs = new Map();
+const pack = (f, tag) => { const c = packs.get(f); if (c && c.tag === tag) return c.z; const z = fs.promises.readFile(f).then(b => new Promise((ok, no) => zlib.gzip(b, { level: 6 }, (e, d) => e ? no(e) : ok(d)))); packs.set(f, { tag, z }); z.catch(() => packs.delete(f)); return z; };
+
+const server = http.createServer((q, r) => {
+  let p; try { p = decodeURIComponent(q.url.split('?')[0]); } catch (e) { r.writeHead(400); return r.end(); }
+  if (p === '/net.json') { r.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return r.end(JSON.stringify({ tennis: 1, lan: lan().map(a => `http://${a}:${PORT}`) })); }
+  const f = path.normalize(path.join(ROOT, p === '/' ? 'index.html' : p)), rel = path.relative(ROOT, f), type = TYPES[path.extname(f)];
+  if (rel.startsWith('..') || path.isAbsolute(rel) || rel.split(path.sep).some(s => s.startsWith('.') || s === 'node_modules') || !type || rel === 'server.js') { r.writeHead(404); return r.end('Не найдено'); }
+  fs.stat(f, (e, s) => {
+    if (e || !s.isFile()) { r.writeHead(404); return r.end('Не найдено'); }
+    if (q.method !== 'GET' && q.method !== 'HEAD') { r.writeHead(405, { allow: 'GET, HEAD' }); return r.end(); }
+    // метка файла: при повторном заходе браузер берёт свою копию, если файл не менялся
+    const tag = `W/"${s.size.toString(36)}-${Math.floor(s.mtimeMs).toString(36)}"`, h = { 'content-type': type, 'cache-control': 'no-cache', etag: tag, 'x-content-type-options': 'nosniff', vary: 'Accept-Encoding' };
+    if (String(q.headers['if-none-match'] || '').split(/,\s*/).includes(tag)) { r.writeHead(304, h); return r.end(); }
+    const send = z => {
+      if (z) h['content-encoding'] = 'gzip'; h['content-length'] = z ? z.length : s.size; r.writeHead(200, h);
+      if (q.method === 'HEAD') return r.end(); if (z) return r.end(z); fs.createReadStream(f).on('error', () => r.destroy()).pipe(r);
+    };
+    if (!/^(text|application)\//.test(type) || s.size < 1024 || !/\bgzip\b/.test(q.headers['accept-encoding'] || '')) return send(null);
+    pack(f, tag).then(z => send(z), () => send(null));
+  });
+});
+
+/* --- WebSocket без сторонних библиотек (RFC 6455) --- */
+const AWAY = 60000, BUF = 1 << 20, utf = () => new TextDecoder('utf-8', { fatal: true });
+const frame = (s, op = 1) => { const d = Buffer.isBuffer(s) ? s : Buffer.from(s), n = d.length; let h; if (n < 126) h = Buffer.from([0x80 | op, n]); else if (n < 65536) h = Buffer.from([0x80 | op, 126, n >> 8, n & 255]); else { h = Buffer.alloc(10); h[0] = 0x80 | op; h[1] = 127; h.writeBigUInt64BE(BigInt(n), 2); } return Buffer.concat([h, d]); };
+const all = new Set(), rooms = new Map(); // комната: Map(id → место). Место переживает короткий обрыв связи
+class Conn {
+  constructor(s, onMsg, onEnd) { this.s = s; this.onMsg = onMsg; this.onEnd = onEnd; this.buf = Buffer.alloc(0); this.parts = null; this.size = 0; this.live = Date.now(); this.rt = 0; this.rn = 0; this.dead = false; s.setNoDelay(true); s.on('data', b => this.read(b)); s.on('error', () => this.end()); s.on('end', () => this.end()); s.on('close', () => this.end()); all.add(this); }
+  raw(b) { if (!this.dead && this.s.writable) this.s.write(b); }
+  /* Кто не успевает читать, теряет соединение и при возврате получает полное состояние, а не обрывки */
+  send(o) { if (this.dead) return; if (this.s.writableLength > BUF) return this.close(1013); this.raw(frame(JSON.stringify(o))); }
+  close(code = 1000) { if (this.dead) return; const b = Buffer.alloc(2); b.writeUInt16BE(code); try { this.s.write(frame(b, 8)); this.s.end(); } catch (e) { } const s = this.s; setTimeout(() => s.destroy(), 1500).unref(); this.end(code); }
+  end(code = 1006) { if (this.dead) return; this.dead = true; this.code = code; all.delete(this); this.buf = null; this.parts = null; this.onEnd(this); if (code === 1006) this.s.destroy(); }
+  read(b) {
+    if (this.dead) return; this.buf = this.buf.length ? Buffer.concat([this.buf, b]) : b;
+    while (!this.dead && this.buf.length >= 2) {
+      const B = this.buf, fin = !!(B[0] & 128), op = B[0] & 15, ctl = op >= 8; let n = B[1] & 127, o = 2; if (B[0] & 0x70 || !(B[1] & 128)) return this.close(1002); // клиент обязан маскировать кадры, расширений нет
+      if (![0, 1, 2, 8, 9, 10].includes(op) || (ctl && (!fin || n > 125))) return this.close(1002); if (op === 2) return this.close(1003); if (n === 127) return this.close(1009); if (n === 126) { if (B.length < 4) return; n = B.readUInt16BE(2); o = 4; if (n < 126) return this.close(1002); } if (n + this.size > MAX_MSG) return this.close(1009); if (B.length < o + 4 + n) return;
+      const k = B.subarray(o, o + 4), d = Buffer.from(B.subarray(o + 4, o + 4 + n)); for (let i = 0; i < n; i++) d[i] ^= k[i & 3]; this.buf = B.subarray(o + 4 + n); this.live = Date.now();
+      if (op === 8) { const c = d.length >= 2 ? d.readUInt16BE(0) : 1005; this.raw(frame(d.subarray(0, 2), 8)); this.s.end(); return this.end(c === 1006 ? 1002 : c); } if (op === 9) { this.raw(frame(d, 10)); continue; } if (op === 10) continue;
+      if (op === 1 ? this.parts : !this.parts) return this.close(1002); this.parts = this.parts || []; this.parts.push(d); this.size += n; if (!fin) { if (this.parts.length > 64) return this.close(1009); continue; }
+      let t; try { t = utf().decode(this.parts.length > 1 ? Buffer.concat(this.parts) : d); } catch (e) { return this.close(1007); } this.parts = null; this.size = 0; const now = Date.now(); if (now - this.rt > 1000) { this.rt = now; this.rn = 0; } if (++this.rn > RATE * 4) return this.close(1008); if (this.rn > RATE) continue; this.onMsg(this, t);
+    }
+  }
+}
+/* Проверка содержимого: только простые данные ограниченной глубины и размера */
+const okVal = (v, d = 0, c = { n: 0 }) => { if (++c.n > 1500 || d > 7) return false; if (v === null || typeof v === 'boolean') return true; if (typeof v === 'number') return Number.isFinite(v); if (typeof v === 'string') return v.length <= 400; if (Array.isArray(v)) return v.every(x => okVal(x, d + 1, c)); if (typeof v !== 'object') return false; return Object.keys(v).every(k => /^[A-Za-z][A-Za-z0-9]{0,11}$/.test(k) && k !== 'constructor' && okVal(v[k], d + 1, c)); };
+const isObj = o => o && typeof o === 'object' && !Array.isArray(o);
+const cast = (R, m, o) => { for (const x of R.values()) if (x !== m && x.c) x.c.send(o); };
+function leave(m) { const R = rooms.get(m.room); clearTimeout(m.tm); if (R && R.get(m.id) === m) { R.delete(m.id); cast(R, m, { t: 'l', id: m.id }); if (!R.size) rooms.delete(m.room); } if (m.c && m.c.m === m) m.c.m = null; m.c = null; }
+function onEnd(c) { const m = c.m; if (!m || m.c !== c) return; m.c = null; const R = rooms.get(m.room); if (!R) return; if (m.room === 'lobby' || c.code === 1000) return leave(m); cast(R, m, { t: 'a', id: m.id, on: 0 }); m.tm = setTimeout(() => leave(m), AWAY); }
+function onMsg(c, txt) {
+  let m; try { m = JSON.parse(txt); } catch (e) { return c.close(1007); } if (!isObj(m) || typeof m.t !== 'string') return c.close(1008);
+  if (m.t === 'i') return c.send({ t: 'o', n: Number.isFinite(m.n) ? m.n : 0 });
+  if (m.t === 'join') {
+    if (typeof m.room !== 'string' || !/^[a-z0-9-]{1,40}$/.test(m.room)) return c.close(1008); if (c.m) leave(c.m); let R = rooms.get(m.room), me = null; const back = typeof m.k === 'string' && /^[a-f0-9]{32}$/.test(m.k);
+    if (back && R) for (const x of R.values()) if (x.key === m.k) me = x; if (back && !me) return c.send({ t: 'gone' }); if (!R) rooms.set(m.room, R = new Map());
+    if (me) { clearTimeout(me.tm); const old = me.c; me.c = c; c.m = me; if (old && old !== c) { old.m = null; old.close(1000); } } else { if (R.size >= (m.room === 'lobby' ? 200 : MAX_ROOM)) return c.send({ t: 'full' }); me = { id: crypto.randomBytes(8).toString('hex'), key: crypto.randomBytes(16).toString('hex'), room: m.room, d: {}, c, tm: 0 }; R.set(me.id, me); c.m = me; }
+    c.send({ t: 'all', id: me.id, k: me.key, room: m.room, back: back ? 1 : 0, peers: [...R.values()].filter(x => x !== me).map(x => [x.id, x.d, x.c ? 1 : 0]) }); cast(R, me, back ? { t: 'a', id: me.id, on: 1 } : { t: 'j', id: me.id }); return;
+  }
+  if (m.t === 'p') { const x = c.m; if (!x || !isObj(m.d) || Object.keys(m.d).length > 40 || !okVal(m.d)) return; const d = Object.assign(Object.create(null), x.d); for (const k of Object.keys(m.d)) if (m.d[k] === null) delete d[k]; else d[k] = m.d[k]; if (JSON.stringify(d).length > MAX_MSG) return; x.d = d; cast(rooms.get(x.room), x, { t: 'p', id: x.id, d: m.d }); return; }
+  if (m.t === 'leave') { if (c.m) leave(c.m); return; } c.close(1008);
+}
+const sameHost = q => { const o = q.headers.origin; if (!o) return true; try { return new URL(o).host === q.headers.host; } catch (e) { return false; } };
+server.on('upgrade', (q, s, head) => {
+  s.on('error', () => { }); const no = (c, t) => { s.end(`HTTP/1.1 ${c} ${t}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`); }, H = q.headers, key = H['sec-websocket-key'] || '';
+  if (q.url.split('?')[0] !== '/ws') return no(404, 'Not Found'); if (q.method !== 'GET' || !/websocket/i.test(H.upgrade || '') || Buffer.from(key, 'base64').length !== 16) return no(400, 'Bad Request'); if (H['sec-websocket-version'] !== '13') { s.end('HTTP/1.1 426 Upgrade Required\r\nSec-WebSocket-Version: 13\r\nConnection: close\r\nContent-Length: 0\r\n\r\n'); return; } if (!sameHost(q)) return no(403, 'Forbidden'); if (all.size >= MAX_ALL) return no(503, 'Service Unavailable');
+  s.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + crypto.createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64') + '\r\n\r\n'); s.setTimeout(0); const c = new Conn(s, onMsg, onEnd); if (head && head.length) c.read(head);
+});
+setInterval(() => { const now = Date.now(); for (const c of [...all]) now - c.live > 16000 ? c.end(1006) : c.raw(frame('', 9)); }, 5000);
+for (const g of ['SIGINT', 'SIGTERM']) process.on(g, () => { for (const c of [...all]) c.close(1001); setTimeout(() => process.exit(0), 200); });
+server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `Порт ${PORT} занят. Запустите так: PORT=8090 node server.js` : e.message); process.exit(1); });
+server.listen(PORT, () => { console.log('Tennis Champions 3D запущен.\n\n  На этом компьютере:  http://localhost:' + PORT); lan().forEach(a => console.log(`  Для друга в вашей сети Wi-Fi:  http://${a}:${PORT}`)); console.log('\nЧтобы остановить, нажмите Ctrl+C.'); });
