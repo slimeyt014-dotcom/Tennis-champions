@@ -3,7 +3,7 @@
 const FILES = {
  "index.html": "6681df1e7755",
  "style.css": "e62b1885be42",
- "script.js": "28709c5a2011",
+ "script.js": "0969d5bc7de0",
  "manifest.webmanifest": "2129db820f2e",
  "lib/three.min.js": "170c6789f432",
  "fonts/sofia-sans-cyrillic-wght-normal.woff2": "292d82dc1d98",
