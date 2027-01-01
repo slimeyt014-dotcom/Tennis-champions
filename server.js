@@ -44,15 +44,41 @@ const ADM = { key: (process.env.ADMIN_KEY || '').trim(), t: 0, bad: 0, dev: (pro
 /* Телефон автора: секрет лежит только на телефоне, в настройках сервера (ADMIN_DEVICES) — его короткий отпечаток, по которому секрет не узнать */
 const devCode = s => crypto.createHash('sha256').update('tc3d:' + s).digest('hex').slice(0, 16).toUpperCase();
 
+/* --- Подарки и ивенты автора. Отправить их может только тот, кого впустил /admin --- */
+const GMAX = { c: 5000, m: 50000, x: 20000 }, EVK = ['cups', 'coins', 'xp', 'all', 'gift'], DAYS3 = 3 * 86400000 - 60000;
+const str = (v, n) => typeof v === 'string' ? v.replace(/[<>\u0000-\u001f]/g, ' ').trim().slice(0, n) : '';
+const giftOf = g => { if (!isObj(g)) return null; const o = {}; for (const k in GMAX) { const v = Math.floor(+g[k]); if (v > 0) o[k] = Math.min(v, GMAX[k]); } if (typeof g.it === 'string' && /^(set:[a-z]{1,12}|[a-z]{2,8}:\d{1,3})$/.test(g.it)) o.it = g.it; const t = str(g.t, 80); if (t) o.t = t; return Object.keys(o).length ? o : null; };
+const Ev = {
+  cur: null, at: 0, topic: ADM.key ? 'tc3d' + crypto.createHmac('sha256', ADM.key).update('events').digest('hex').slice(0, 40) : '',
+  sign: s => crypto.createHmac('sha256', ADM.key).update(s).digest('hex').slice(0, 32),
+  get now() { if (this.cur && this.cur.to <= Date.now()) this.cur = null; return this.cur; },
+  msg() { const e = this.now; return { t: 'e', e: e ? { id: e.id, k: e.k, x: e.x, h: e.h, g: e.g, left: e.to - Date.now() } : null }; },
+  tell() { const R = rooms.get('lobby'); if (R) cast(R, null, this.msg()); },
+  /* Бесплатный сервер засыпает и всё забывает, поэтому подписанная запись об ивенте ждёт в ntfy.sh до его конца */
+  async put(to) { if (!this.topic || !NT.topic) return; const s = JSON.stringify({ at: this.at, e: this.cur }); const r = await fetch(NT.url, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(10000), body: JSON.stringify({ topic: this.topic, message: this.sign(s) + s, delay: Math.max(15, Math.ceil((to - Date.now()) / 1000)) + 's' }) }).catch(e => ({ status: e.message })); if (!r.ok) console.error('ntfy ивент: ' + r.status); },
+  async load(n = 0) {
+    if (!this.topic || !NT.topic) return; try {
+      const r = await fetch(NT.url.replace(/\/$/, '') + '/' + this.topic + '/json?poll=1&sched=1&since=all', { signal: AbortSignal.timeout(10000) }); if (!r.ok) throw new Error(r.status); let b = null;
+      for (const l of (await r.text()).split('\n')) { try { const m = JSON.parse(l).message, s = m.slice(32); if (this.sign(s) !== m.slice(0, 32)) continue; const o = JSON.parse(s); if (!b || o.at > b.at) b = o; } catch (e) { } }
+      if (b && b.at > this.at) { this.at = b.at; this.cur = b.e; this.tell(); }
+    } catch (e) { console.error('ntfy ивент: ' + e.message); if (n < 4) setTimeout(() => this.load(n + 1), 15000).unref(); }
+  }
+};
+function admDo(B) {
+  if (B.a === 'gift') { const g = giftOf(B.g), R = rooms.get('lobby'); if (!g) return { n: 0 }; g.id = crypto.randomBytes(8).toString('hex'); let n = 0; if (R) for (const x of R.values()) if (x.c && x.d.gv === 1 && (B.to === 'all' ? x.id !== B.no : x.id === B.to)) { x.c.send({ t: 'g', g }); n++; } return { n }; }
+  if (B.a === 'event') { const k = EVK.includes(B.k) ? B.k : '', left = Math.min(DAYS3, Math.floor(+B.left)), g = k === 'gift' ? giftOf(B.g) : null; if (!k || !(left >= 60000) || (k === 'gift' && !g)) return { n: 0 }; Ev.at = Date.now(); Ev.cur = { id: /^[a-f0-9]{16}$/.test(B.id) ? B.id : crypto.randomBytes(8).toString('hex'), k, x: B.x === 3 ? 3 : 2, h: str(B.h, 40), g, to: Ev.at + left }; Ev.tell(); Ev.put(Ev.cur.to); return { n: 1 }; }
+  if (B.a === 'stop') { const e = Ev.now; if (e) { Ev.at = Date.now(); Ev.cur = null; Ev.tell(); Ev.put(e.to + 60000); } return { n: 1 }; } return {};
+}
+
 const server = http.createServer((q, r) => {
   let p; try { p = decodeURIComponent(q.url.split('?')[0]); } catch (e) { r.writeHead(400); return r.end(); }
   if (p === '/net.json') { r.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return r.end(JSON.stringify({ tennis: 1, lan: lan().map(a => `http://${a}:${PORT}`) })); }
   if (p === '/hit') { if (q.method !== 'POST') { r.writeHead(405, { allow: 'POST' }); return r.end(); } q.resume(); r.writeHead(sameHost(q) && hit(q.url) ? 204 : 400, { 'cache-control': 'no-store' }); return r.end(); }
   if (p === '/admin') {
     if (q.method !== 'POST') { r.writeHead(405, { allow: 'POST' }); return r.end(); } const out = (c, o) => { r.writeHead(c, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); r.end(JSON.stringify(o)); };
-    if (!sameHost(q)) return out(403, {}); let b = ''; q.on('data', d => { if (b.length < 400) b += d; }); q.on('end', () => {
-      const t = Date.now(); if (t - ADM.t > 60000) { ADM.t = t; ADM.bad = 0; } let B = {}; try { B = JSON.parse(b) || {}; } catch (e) { } if (typeof B.dev === 'string') { if (!/^[a-f0-9]{48}$/.test(B.dev)) return out(400, {}); const c = devCode(B.dev); return ADM.dev.includes(c) ? out(200, { ok: 1, s: stat() }) : out(403, { e: 'dev', code: c.match(/.{4}/g).join('-') }); } if (!ADM.key) return out(404, { e: 'off' }); if (ADM.bad >= 10) return out(429, { e: 'wait' }); const k = String(B.key || '');
-      const h = s => crypto.createHash('sha256').update(s).digest(); if (!crypto.timingSafeEqual(h(k), h(ADM.key))) { ADM.bad++; return out(403, { e: 'key' }); } out(200, { ok: 1, s: stat() });
+    if (!sameHost(q)) return out(403, {}); let b = ''; q.on('data', d => { if (b.length < 2000) b += d; }); q.on('end', () => {
+      const yes = () => out(200, Object.assign({ ok: 1 }, admDo(B), { ev: Ev.msg().e, s: stat() })), t = Date.now(); if (t - ADM.t > 60000) { ADM.t = t; ADM.bad = 0; } let B = {}; try { B = JSON.parse(b) || {}; } catch (e) { } if (typeof B.dev === 'string') { if (!/^[a-f0-9]{48}$/.test(B.dev)) return out(400, {}); const c = devCode(B.dev); return ADM.dev.includes(c) ? yes() : out(403, { e: 'dev', code: c.match(/.{4}/g).join('-') }); } if (!ADM.key) return out(404, { e: 'off' }); if (ADM.bad >= 10) return out(429, { e: 'wait' }); const k = String(B.key || '');
+      const h = s => crypto.createHash('sha256').update(s).digest(); if (!crypto.timingSafeEqual(h(k), h(ADM.key))) { ADM.bad++; return out(403, { e: 'key' }); } yes();
     }); return;
   }
   if (p === '/online' || p === '/online.json') { const j = p !== '/online'; r.writeHead(200, { 'content-type': j ? 'application/json; charset=utf-8' : 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); return r.end(j ? JSON.stringify(stat()) : statPage()); }
@@ -110,7 +136,7 @@ function onMsg(c, txt) {
     if (typeof m.room !== 'string' || !/^[a-z0-9-]{1,40}$/.test(m.room)) return c.close(1008); if (c.m) leave(c.m); let R = rooms.get(m.room), me = null; const back = typeof m.k === 'string' && /^[a-f0-9]{32}$/.test(m.k);
     if (back && R) for (const x of R.values()) if (x.key === m.k) me = x; if (back && !me) return c.send({ t: 'gone' }); if (!R) rooms.set(m.room, R = new Map());
     if (me) { clearTimeout(me.tm); const old = me.c; me.c = c; c.m = me; if (old && old !== c) { old.m = null; old.close(1000); } } else { if (R.size >= (m.room === 'lobby' ? 200 : MAX_ROOM)) return c.send({ t: 'full' }); me = { id: crypto.randomBytes(8).toString('hex'), key: crypto.randomBytes(16).toString('hex'), room: m.room, d: {}, c, tm: 0 }; R.set(me.id, me); c.m = me; }
-    c.send({ t: 'all', id: me.id, k: me.key, room: m.room, back: back ? 1 : 0, peers: [...R.values()].filter(x => x !== me).map(x => [x.id, x.d, x.c ? 1 : 0]) }); cast(R, me, back ? { t: 'a', id: me.id, on: 1 } : { t: 'j', id: me.id }); return;
+    c.send({ t: 'all', id: me.id, k: me.key, room: m.room, back: back ? 1 : 0, peers: [...R.values()].filter(x => x !== me).map(x => [x.id, x.d, x.c ? 1 : 0]) }); cast(R, me, back ? { t: 'a', id: me.id, on: 1 } : { t: 'j', id: me.id }); if (m.room === 'lobby') c.send(Ev.msg()); return;
   }
   if (m.t === 'p') { const x = c.m; if (!x || !isObj(m.d) || Object.keys(m.d).length > 40 || !okVal(m.d)) return; const d = Object.assign(Object.create(null), x.d); for (const k of Object.keys(m.d)) if (m.d[k] === null) delete d[k]; else d[k] = m.d[k]; if (JSON.stringify(d).length > MAX_MSG) return; x.d = d; const o = { t: 'p', id: x.id, d: m.d }; /* «to»: положение гостя нужно только хозяину комнаты */ typeof m.to === 'string' ? toOne(rooms.get(x.room), x, m.to, o) : cast(rooms.get(x.room), x, o); return; }
   if (m.t === 'leave') { if (c.m) leave(c.m); return; } c.close(1008);
@@ -124,4 +150,4 @@ server.on('upgrade', (q, s, head) => {
 setInterval(() => { const now = Date.now(); for (const c of [...all]) now - c.live > 16000 ? c.end(1006) : c.raw(frame('', 9)); }, 5000);
 for (const g of ['SIGINT', 'SIGTERM']) process.on(g, () => { for (const c of [...all]) c.close(1001); setTimeout(() => process.exit(0), 200); });
 server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `Порт ${PORT} занят. Запустите так: PORT=8090 node server.js` : e.message); process.exit(1); });
-server.listen(PORT, () => { console.log('Tennis Champions 3D запущен.\n\n  На этом компьютере:  http://localhost:' + PORT); lan().forEach(a => console.log(`  Для друга в вашей сети Wi-Fi:  http://${a}:${PORT}`)); console.log('\nЧтобы остановить, нажмите Ctrl+C.'); });
+server.listen(PORT, () => { Ev.load(); console.log('Tennis Champions 3D запущен.\n\n  На этом компьютере:  http://localhost:' + PORT); lan().forEach(a => console.log(`  Для друга в вашей сети Wi-Fi:  http://${a}:${PORT}`)); console.log('\nЧтобы остановить, нажмите Ctrl+C.'); });
