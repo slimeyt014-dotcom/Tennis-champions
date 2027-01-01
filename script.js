@@ -2992,7 +2992,7 @@ const Net = {
   /* Значок связи */
   badge() {
     const e = $('#netst'); if (!e) return; const R1 = this.room, m = App.match, live = m && m.o.net && !m.ended; if (!R1 || (!live && UI.cur !== 'room')) { e.hidden = true; e.k = ''; return; } const gone = [...this.C.values()].find(c => c.away), nm = gone ? nk(gone.d.nm) : '', quiet = this.now() - this.heard, ms = Math.round((live || !R1.ping ? this.rtt * 1000 : R1.ping) / 10) * 10; let c = 'ok', t = `Подключено · ${ms} мс`;
-    if (R1.st === 're') { c = 're'; t = 'Переподключаемся…'; } else if (gone) { c = 'off'; t = `${nm} без связи, ждём`; } else if (!this.foe) t = 'Подключено'; else if (live && quiet > 1200 && !this.foePz) { c = 'bad'; t = quiet > 2500 ? 'Связь пропала, ждём…' : 'Плохое соединение'; } else if (ms > 280) { c = 'slow'; t = `Высокая задержка · ${ms} мс`; } const k = c + t + live; if (e.k !== k) { e.k = k; e.className = c + (live ? '' : ' rm'); e.innerHTML = `<i></i>${esc(t)}`; } e.hidden = false;
+    if (R1.st === 're') { c = 're'; t = 'Переподключаемся…'; } else if (gone) { c = 'off'; t = `${nm} без связи, ждём`; } else if (!this.foe) t = 'Подключено'; else if (live && quiet > 1200 && !this.foePz) { c = 'bad'; t = quiet > 2500 ? 'Связь пропала, ждём…' : 'Плохое соединение'; } else if (ms > 280) { c = 'slow'; t = `Задержка · ${ms} мс`; } const k = c + t + live; if (e.k !== k) { e.k = k; e.className = c + (live ? '' : ' rm'); e.innerHTML = `<i></i><span>${esc(t).replace(' · ', '<s> · </s>')}</span>`; } e.hidden = false;
   },
   cmd(k, o) { this.q.push(Object.assign({ n: ++this.n, k }, o)); },
   /* --- начало матча --- */
