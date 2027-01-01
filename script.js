@@ -543,6 +543,8 @@ const FXF = {
 /* Премиум-вещи: две коллекции. Меняют только внешний вид. src: 'dn' — продаются в премиум-магазине.
    Как и остальные предметы, новые добавляются только в конец */
 const PM = { mode: (() => { const m = document.querySelector('meta[name="tc3d-shop"]'); return m && m.content === 'demo' ? 'demo' : ''; })() };
+/* Режим автора: включается ключом, который проверяет сервер (см. 06m-adm.js). Всё открыто только на этом устройстве */
+const ADM = { on: false, raw: false, key: '' }; try { ADM.key = localStorage.getItem('tc3d-adm') || ''; ADM.on = !!ADM.key && /^http/.test(location.protocol); if (ADM.on) PM.mode = 'demo'; } catch (e) { }
 const PREM = [], addPrem = (id, name, c, L) => { const at = {}; for (const k in L) { const [T, q] = L[k]; T.push(Object.assign({ src: 'dn', r: 4 }, q)); at[k] = T.length - 1; }
   PREM.push({ id: id + 'r', set: id, n: `Супер-ракетка «${name}»`, d: 'Светится в игре', p: 1.99, c, it: [['rackets', at.rackets], ['models', at.models]] }, { id: id + 'k', set: id, n: `Супер-форма «${name}»`, d: 'Форма, кроссовки, носки и повязка', p: 1.99, c, it: [['kits', at.kits], ['shoes', at.shoes], ['socks', at.socks], ['hats', at.hats], ['bands', at.bands]] }, { id: id + 'b', set: id, n: `Супер-мяч «${name}»`, d: 'Мяч с ярким следом и салют победы', p: .99, c, it: [['balls', at.balls], ['fx', at.fx]] },
     { id: id + 'all', set: id, all: 1, n: `Набор «${name}»`, d: 'Всё сразу и подарок: эффект выхода и баннер', p: 2.99, c, it: ['rackets', 'models', 'kits', 'shoes', 'socks', 'hats', 'bands', 'balls', 'fx', 'auras', 'banners'].map(k => [k, at[k]]) }); };
@@ -2071,7 +2073,7 @@ const shot = (id, k = '') => { const F = People.d.courts && People.d.courts.cour
 const seg = (act, items, cur) => `<div class="seg" role="group">${items.map(([v, n]) => `<button data-act="${act}" data-arg="${v}" class="${String(v) === String(cur) ? 'on' : ''}" aria-pressed="${String(v) === String(cur)}">${n}</button>`).join('')}</div>`;
 const head = (t, back = 'menu', extra = '') => `<header class="top"><button class="back" data-act="back" data-arg="${back}" aria-label="Назад"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8" fill="none" stroke="currentColor" stroke-width="3"/></svg></button><h2>${t}</h2>${extra}</header>`;
 const statBars = (c, up = {}) => Object.keys(STAT_NAMES).map(k => { const v = c[k], u = Math.min((up[k] || 0) * .5, 10.5 - v); return `<div class="stat"><span>${STAT_NAMES[k]}</span><b><i style="width:${v * 9.4}%"></i>${u > 0 ? `<i class="u" style="width:${u * 9.4}%"></i>` : ''}</b><em>${v + (u > 0 ? u : 0)}</em></div>`; }).join('');
-const unlockedChar = id => id === 'mine' ? !!save.mine : save.chars.includes(id), unlockedCourt = id => save.courts.includes(id);
+const unlockedChar = id => id === 'mine' ? !!save.mine : ADM.on || save.chars.includes(id), unlockedCourt = id => ADM.on || save.courts.includes(id);
 
 const PREV = ['pick', 'creator', 'menu', 'item', 'locker']; // экраны, где стоит живой теннисист
 const UI = {
@@ -2928,7 +2930,7 @@ const Net = {
   async connect() {
     if (this.link) return true; if (this.busy) return this.busy; this.state = 'wait'; return this.busy = (async () => { const l = await LinkServer.open() || await LinkClaude.open(); this.busy = null; if (!l) { this.state = 'off'; return false; } this.link = l; this.state = 'on'; try { this.lobby = await l.join('lobby'); this.lobby.on(P => { this.here = P.filter(p => p.d.nm && !p.own); this.crowd = P; const me = this.lobby && this.lobby.me; for (const p of P) { const v = p.d.inv; if (v && v.to === me && v.a) { Finder.called(v.code, p); continue; } if (v && v.to === me && v.code !== this.code && v.code !== this.seenInv && /^[a-z0-9]{4,8}$/.test(v.code)) { this.seenInv = v.code; this.offer(v.code, nk(p.d.nm)); } } Finder.look(); if (UI.cur === 'net') UI.net(true); }); this.lobby.onErr(() => { this.lobby = null; this.here = []; this.crowd = []; if (!this.room) { this.link = null; this.state = 'off'; } if (UI.cur === 'net') UI.net(true); }); this.say(); } catch (e) { this.lobby = null; } return true; })();
   },
-  say() { if (this.lobby) this.lobby.send(Object.assign({ nm: this.nick(), st: this.room || Finder.busy ? 'busy' : Finder.on ? 'find' : 'free' }, Finder.tags())); },
+  say() { if (this.lobby) this.lobby.send(Object.assign({ nm: this.nick(), pl: playing() ? 1 : null, st: this.room || Finder.busy ? 'busy' : Finder.on ? 'find' : 'free' }, Finder.tags())); },
   offer(code, nm) { this.offered = code; this.bar(`${nm} зовёт играть`, 'Принять', 'netyes'); Snd.click(); },
   /* --- комната --- */
   async create() { this.host = true; const A = 'abcdefghjkmnpqrstuvwxyz23456789'; let s = ''; const r = crypto.getRandomValues(new Uint8Array(6)); for (const v of r) s += A[v % A.length]; return this.enter(s); },
@@ -3168,13 +3170,13 @@ const KIND = { rackets: 'Цвет ракетки', models: 'Ракетка', kit
 const baseHas = Meta.has;
 Object.assign(Meta, {
   real: k => k === 'tops' || k === 'shorts' ? 'kits' : k, list(k) { return this.LISTS[this.real(k)]; },
-  has(k, i) { k = this.real(k); const q = this.LISTS[k][i]; if (!q || q.mix) return false; return q.src ? save.own[k].includes(i) : baseHas.call(this, k, i); },
+  has(k, i) { k = this.real(k); const q = this.LISTS[k][i]; if (!q || q.mix) return false; if (ADM.on && !ADM.raw && !q.mine) return true; return q.src ? save.own[k].includes(i) : baseHas.call(this, k, i); },
   cur(k) { if (k === 'shorts') return save.me.bot >= 0 ? save.me.bot : save.me.kit; return save.me[this.SLOT[k]] || 0; },
   /* Форма с учётом отдельных шорт */
   kitNow() { const M1 = save.me, a = M1.kit === 14 && !save.mine || !KITS[M1.kit] || KITS[M1.kit].mix ? 0 : M1.kit; if (!(M1.bot >= 0) || M1.bot === a || !this.has('kits', M1.bot)) return a; Object.assign(KITS[15], { shirt: KITS[a].shirt, acc: KITS[a].acc, shorts: KITS[M1.bot].shorts }); return 15; },
   gear() { const o = {}; for (const k of ['models', 'shoes', 'socks', 'hats', 'emotes', 'entries', 'auras', 'fx']) { const s = this.SLOT[k], i = save.me[s]; o[s] = this.has(k, i) ? i : 0; } return o; },
   wear(v) { const [k, n] = v.split(':'), i = +n; if (!this.has(k, i)) return; const M1 = save.me; if (k === 'tops') { if (!(M1.bot >= 0)) M1.bot = M1.kit; M1.kit = i; } else { if (k === 'kits') M1.bot = -1; M1[this.SLOT[k]] = i; } if (M1.bot === M1.kit) M1.bot = -1; persist(); },
-  owned(k) { const L = this.LISTS[k]; return L.map((q, i) => i).filter(i => (L[i].price || L[i].src || L[i].gold) && this.has(k, i)).length; },
+  owned(k) { const L = this.LISTS[k]; ADM.raw = true; try { return L.map((q, i) => i).filter(i => (L[i].price || L[i].src || L[i].gold) && this.has(k, i)).length; } finally { ADM.raw = false; } },
   collection() { const K = Object.keys(this.LISTS); return [K.reduce((a, k) => a + this.owned(k), 0), K.reduce((a, k) => a + this.LISTS[k].filter((q, i) => (q.price || q.src || q.gold) && (PM.mode || q.src !== 'dn' || this.has(k, i))).length, 0)]; }
 });
 const DUP = [30, 50, 90, 160, 300]; // монеты вместо предмета, который уже есть
@@ -3843,8 +3845,9 @@ const Here = {
   id: '', tm: 0, first: 0,
   hit(end) { if (this.mine) return; try { localStorage.setItem('tc3d-tab', JSON.stringify({ id: this.id, t: Date.now(), n: this.first })); } catch (e) { } const u = `hit?i=${this.id}&d=${Input.touch || matchMedia('(pointer: coarse)').matches ? 'p' : 'c'}&n=${this.first}${end ? '&e=1' : ''}`; try { if (end && navigator.sendBeacon) navigator.sendBeacon(u); else fetch(u, { method: 'POST', keepalive: true }).catch(() => { }); } catch (e) { } },
   go() { clearInterval(this.tm); if (document.hidden) return this.hit(1); this.hit(); this.tm = setInterval(() => this.hit(), 25000); },
-  /* Пять быстрых нажатий на слово «Настройки»: этот телефон больше не считается (для автора игры). Ещё пять возвращают счёт */
-  tap(e) { const h = e.target.closest && e.target.closest('h2'); if (!h || UI.cur !== 'settings') return; const t = Date.now(); this.taps = (this.taps || []).filter(x => t - x < 3000); this.taps.push(t); if (this.taps.length < 5) return; this.taps = []; if (!this.mine) this.hit(1); this.mine = !this.mine; try { localStorage.setItem('tc3d-mine', this.mine ? '1' : ''); } catch (x) { } if (!this.mine) this.go(); const o = h.textContent; h.textContent = this.mine ? 'Тебя не считаем' : 'Снова считаем'; setTimeout(() => { h.textContent = o; }, 1800); },
+  /* Пять быстрых нажатий на слово «Настройки» открывают экран автора игры */
+  tap(e) { const h = e.target.closest && e.target.closest('h2'); if (!h || UI.cur !== 'settings') return; const t = Date.now(); this.taps = (this.taps || []).filter(x => t - x < 3000); this.taps.push(t); if (this.taps.length < 5) return; this.taps = []; UI.admin(); },
+  skip(v) { if (v && !this.mine) this.hit(1); this.mine = !!v; try { localStorage.setItem('tc3d-mine', v ? '1' : ''); } catch (x) { } if (!v) this.go(); },
   boot() {
     if (!Shell.on) return; $('#screen').addEventListener('click', e => this.tap(e)); this.id = [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, '0')).join('');
     try { this.first = localStorage.getItem('tc3d-was') ? 0 : 1; localStorage.setItem('tc3d-was', '1'); const l = JSON.parse(localStorage.getItem('tc3d-tab') || 'null'); if (l && /^[a-f0-9]{16}$/.test(l.id) && Date.now() - l.t < 18e5) { this.id = l.id; this.first = l.n ? 1 : 0; } this.mine = localStorage.getItem('tc3d-mine') === '1'; } catch (e) { }
@@ -3942,6 +3945,39 @@ UI.prem = function (id) {
   this.show('item', head('', 'shop') + `<div class="panel pickpanel itp pmi" style="--rc:${x.c[0]}"><p class="lbl">Премиум${x.all ? ` · скидка ${Prem.off(x)}%` : ''}</p><h3>${x.n}</h3><ul class="pml">${x.it.map(([k, i]) => `<li><span class="pic">${k === 'models' ? ICON.premRacket(F.rackets, MODELS[i]) : ICON[k](Meta.LISTS[k][i])}</span><small>${k === 'models' ? 'Узор и струны' : KIND[k]}</small></li>`).join('')}</ul>${own ? '<p><b>Уже ваше и надето. Поменять можно в раздевалке.</b></p>' : `<p class="pmp">${x.all ? `<s>${Prem.money(Prem.sum(x))}</s>` : ''}<b>${Prem.money(x.p)}</b></p><p>Меняет только внешний вид. Если вам нет 18 лет, покупку делают родители.</p>${Prem.note()}${btn('prembuy', Prem.mode === 'demo' ? 'ПОЛУЧИТЬ ДЛЯ ПРОВЕРКИ' : 'КУПИТЬ', 'main wide', x.id)}`}</div>`, 'scr-pick');
   const m = App.me(), g = Object.assign({}, m.gear); for (const [k, s] of [['models', 'model'], ['shoes', 'shoes'], ['socks', 'socks'], ['hats', 'hat'], ['fx', 'fx'], ['auras', 'aura']]) if (F[k] !== undefined) g[s] = F[k]; App.setPreview(m.ch, F.kits === undefined ? m.kit : F.kits, F.rackets === undefined ? m.racket : F.rackets, F.bands === undefined ? m.band : F.bands, g); App.preview(true); const k = F.fx !== undefined ? 'fx' : F.auras !== undefined ? 'auras' : ''; if (k) App.pv = { k, q: Meta.LISTS[k][F[k]], t: 1 };
 };
+/* ============================ РЕЖИМ АВТОРА ============================ */
+/* Вход по ключу, который проверяет сервер. Открывает все вещи, теннисистов и корты на этом устройстве и показывает,
+   кто сейчас в игре. К тому, кто ищет соперника, можно подключиться сразу, остальным уходит приглашение: человек сам решает */
+const playing = () => { const m = App.match; return !!(m && m.o && m.mode !== 'demo' && !m.o.net && !m.ended && !m.o.demo); };
+const Adm = {
+  s: null, err: '', wait: false, sent: {}, ask: 0,
+  state(p) { const d = p.d; return d.st === 'find' ? ['find', 'ищет соперника'] : d.st === 'busy' || d.st === 'room' ? ['busy', 'играет с человеком'] : d.pl ? ['bot', 'играет с ботом'] : ['menu', 'в меню']; },
+  get list() { const o = { find: 0, menu: 1, bot: 2, busy: 3 }; return Net.here.map(p => ({ p, s: this.state(p) })).sort((a, b) => o[a.s[0]] - o[b.s[0]]); },
+  async login(key) {
+    key = String(key || '').trim(); if (this.wait || !key) return; this.wait = true; this.err = ''; let c = 0, j = null; try { const r = await fetch('admin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key }), cache: 'no-store' }); c = r.status; j = await r.json(); } catch (e) { } this.wait = false; this.ask = Date.now();
+    if (c === 200 && j && j.ok) { const first = !ADM.on; this.s = j.s; ADM.on = true; ADM.key = key; PM.mode = 'demo'; try { localStorage.setItem('tc3d-adm', key); } catch (e) { } if (first) { Here.skip(true); Snd.jingle(true); } }
+    else { this.err = c === 403 ? 'Ключ не подошёл.' : c === 429 ? 'Слишком много попыток. Подожди минуту.' : c === 404 ? 'На сервере ещё не задан ключ автора.' : 'Сервер не отвечает. Попробуй ещё раз.'; if (c === 403 && ADM.on) this.out(); } if (UI.cur === 'admin') UI.admin(true);
+  },
+  out() { ADM.on = false; ADM.key = ''; this.s = null; const m = document.querySelector('meta[name="tc3d-shop"]'); PM.mode = m && m.content === 'demo' ? 'demo' : ''; try { localStorage.removeItem('tc3d-adm'); } catch (e) { } if (!unlockedChar(save.me.char)) save.me.char = 'leo'; for (const k in Meta.SLOT) { const s = Meta.SLOT[k]; if (k !== 'shorts' && k !== 'tops' && !Meta.has(k, save.me[s])) save.me[s] = 0; } persist(); },
+  call(id) { const t = Date.now(), p = Net.here.find(x => x.id === id); if (!p) return UI.admin(true); const s = this.state(p)[0]; if (s === 'busy') return; if (s === 'find') return UI.on('findgo', FIND[p.d.fk] ? p.d.fk : 'onegame'); if (t - (this.sent[id] || 0) < 60000) return; this.sent[id] = t; return UI.on('netcall', id); },
+  any() { const L = this.list.filter(x => x.s[0] !== 'busy'); if (!L.length) return; const f = L.filter(x => x.s[0] === 'find'), q = f.length ? f : L; return this.call(q[Math.floor(Math.random() * q.length)].p.id); },
+  tick() {
+    const k = playing() ? 1 : 0; if (k !== this.pk) { this.pk = k; if (Net.lobby) Net.say(); } if (UI.cur !== 'admin' || !ADM.on) return; if (Date.now() - this.ask > 20000) this.login(ADM.key); const z = JSON.stringify(this.list.map(x => [x.p.id, x.p.d.nm, x.s[0], Date.now() - (this.sent[x.p.id] || 0) < 60000])); if (z !== this.z) { this.z = z; UI.admin(true); }
+  }
+};
+setInterval(() => Adm.tick(), 1000);
+UI.admin = function (keep) {
+  if (!keep) { App.demo(); Adm.err = ''; if (!Net.link) Net.connect(); if (ADM.on) Adm.login(ADM.key); } const sc = keep && $('.adm'), top = sc ? sc.scrollTop : 0, skip = `<button class="btn ghost" data-act="admskip">${Here.mine ? 'Этот телефон не считается. Считать снова' : 'Не считать этот телефон'}</button>`;
+  if (!ADM.on) { if (keep && $('#admkey') && document.activeElement === $('#admkey') && !Adm.err) return; const v = $('#admkey') ? $('#admkey').value : ''; this.show('admin', head('Вход автора', 'settings') + `<div class="panel adm"><p>Экран для автора игры. Вставь ключ ADMIN_KEY из настроек сервера.</p><label for="admkey">Ключ</label><input id="admkey" type="password" maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false">${Adm.err ? `<p class="aerr" role="alert">${Adm.err}</p>` : ''}<div class="pair">${btn('admin', 'Войти', 'main')}</div>${skip}</div>`); $('#admkey').value = v; return; }
+  const L = Adm.list, S = Adm.s, n = x => L.filter(q => q.s[0] === x).length, num1 = (v, t) => `<div class="num"><b>${v}</b><span>${t}</span></div>`;
+  this.show('admin', head('Панель автора') + `<div class="adm"><section class="panel"><div class="nums">${num1(L.length, 'сейчас в игре, кроме тебя')}${num1(n('find'), 'ищут соперника')}${num1(n('bot') + n('busy'), 'играют матч')}${S ? num1(S.today.visits, 'посещений сегодня') + num1(S.today.fresh, 'новых сегодня') : ''}</div>${btn('admany', 'Сыграть со случайным игроком', 'main wide', '', L.some(x => x.s[0] !== 'busy') ? '' : 'disabled')}</section>
+    <section class="panel"><h3>Кто сейчас в игре</h3>${L.length ? `<ul class="herel">${L.map(x => { const b = x.s[0], w = Date.now() - (Adm.sent[x.p.id] || 0) < 60000; return `<li><b>${esc(nk(x.p.d.nm, 12) || 'Игрок')}</b><span class="a-${b}">${x.s[1]}</span>${b === 'busy' ? '' : b !== 'find' && w ? '<em>Позвали</em>' : btn('admcall', b === 'find' ? 'Сыграть' : 'Позвать', b === 'find' ? 'main' : '', x.p.id)}</li>`; }).join('')}</ul>` : '<p>Пока никого. Как только кто-то откроет игру, он появится здесь.</p>'}</section>
+    ${S && S.last.length ? `<section class="panel"><h3>Последние посещения</h3><ul class="log">${S.last.slice(0, 12).map(v => `<li><span>${esc(v.came)}<small>${v.device}${v.first ? ' · впервые' : ''}</small></span><b>${v.left ? 'до ' + esc(v.left.split(', ').pop()) : 'в игре'}</b></li>`).join('')}</ul></section>` : ''}<div class="pair">${skip}${btn('admout', 'Выйти из режима автора', 'ghost')}</div></div>`);
+  const e = $('.adm'); if (e) e.scrollTop = top;
+};
+const admOn = UI.on; UI.on = function (a, v) { switch (a) { case 'admin': return Adm.login($('#admkey') && $('#admkey').value); case 'admopen': return this.admin(); case 'admcall': return Adm.call(v); case 'admany': return Adm.any(); case 'admskip': Here.skip(!Here.mine); return this.admin(true); case 'admout': Adm.out(); return this.menu(); } return admOn.call(this, a, v); };
+const admMenu = UI.menu; UI.menu = function () { const r = admMenu.apply(this, arguments); const nv = ADM.on && UI.cur === 'menu' && $('.hnav'); if (nv) nv.insertAdjacentHTML('beforeend', `<button class="admb" data-act="admopen"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l2.700 5.800 6.300.800-4.600 4.400 1.200 6.300L12 17.200 6.400 20.300l1.200-6.300L3 9.600l6.300-.800z"/></svg><b>Автор</b></button>`); return r; };
+$('#screen').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'admkey') { e.preventDefault(); UI.on('admin'); } });
 window.TC3D = { Foes, TGoals, statPack, statTable, Acad, DRILLS, Drill, PLAY, playOf, AI, Gfx, Sys, QUAL, Prog, Quests, Events, EVENTS, Cal, Store, THEMES, passOf, lvOf, LV_SUM, Q_DAY, Q_WEEK, EMOTES2, ENTRIES, AURAS, FX, MODELS, SHOES, SOCKS, HATS, BANNERS, FRAMES, TOURS, findSrc, srcText, FXF, Athlete, Talk, TALK, Buddy, Wow, WOW, BOTS, aiParams, Net, Finder, Prem, PREM, NetMatch, Rank, Rivals, Season, SEASON, CM, Comm, COMM, Show, WX, FACES, HAIRS, HAIR_COL, TONES, WEAR, mineChar, newMine, syncMine, CAREER, ACH, Meta, KITS, RACKETS, BANDS, BALLS, Pad, People, Athlete, App, UI, Input, Score, Snd, solveShot, predict, flight, bounceOn, fly, FORMATS, COURTS, CHARS, get save() { return save; }, set save(v) { save = v; }, get world() { return W3; }, Match };
 /* любое действие на экране выбора теннисист замечает */
 const talkOn = UI.on; UI.on = function (a, v) { const r = talkOn.call(this, a, v); if (Buddy.on) Buddy.event(a, v); return r; };
