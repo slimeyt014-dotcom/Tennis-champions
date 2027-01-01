@@ -16,25 +16,25 @@ const ZONE = process.env.TZ_NAME || 'Europe/Chisinau', HERE = 70000, seen = new 
 const day = t => new Date(t).toLocaleDateString('sv-SE', { timeZone: ZONE }), clock = t => t ? new Date(t).toLocaleString('ru-RU', { timeZone: ZONE, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
 const nowIn = () => { let n = 0; for (const v of seen.values()) if (v.on) n++; return n; };
 /* Сообщение на телефон владельца через ntfy.sh. Работает, только если в настройках сервера задан секретный канал NTFY_TOPIC */
-const NT = { topic: process.env.NTFY_TOPIC || '', url: process.env.NTFY_URL || 'https://ntfy.sh/', gap: +process.env.NTFY_GAP || 60000, was: 0, at: 0, tm: null, day: '', n: 0 };
+const NT = { topic: process.env.NTFY_TOPIC || '', url: process.env.NTFY_URL || 'https://ntfy.sh/', gap: +process.env.NTFY_GAP || 60000, away: +process.env.NTFY_AWAY || 180000, came: [], was: 0, at: 0, tm: null, day: '', n: 0 };
 const people = n => { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? 'игрок' : a > 1 && a < 5 && (b < 12 || b > 14) ? 'игрока' : 'игроков'; };
 function note() {
   if (!NT.topic || NT.tm) return; const wait = Math.max(1500, NT.at + NT.gap - Date.now()); // короткие заходы и выходы собираются в одно сообщение
   NT.tm = setTimeout(() => {
-    NT.tm = null; const n = nowIn(), was = NT.was, d = day(Date.now()); if (n === was) return; if (NT.day !== d) { NT.day = d; NT.n = 0; } if (++NT.n > 200) return; NT.was = n; NT.at = Date.now();
-    fetch(NT.url, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(10000), body: JSON.stringify({ topic: NT.topic, title: n ? `В сети ${n} ${people(n)}` : 'В игре никого нет', message: (n > was ? 'Кто-то зашёл в игру. ' : 'Кто-то вышел из игры. ') + 'Посещений сегодня: ' + (days[d] ? days[d].visits : 0), tags: ['tennis'] }) }).then(r => { if (!r.ok) console.error('ntfy: ' + r.status); }, e => console.error('ntfy: ' + e.message));
+    NT.tm = null; let n = 0; for (const v of seen.values()) if (v.live) n++; const c = NT.came.splice(0), d = day(Date.now()); if (!c.length && n === NT.was) return; if (NT.day !== d) { NT.day = d; NT.n = 0; } if (++NT.n > 200) return; NT.was = n; NT.at = Date.now();
+    fetch(NT.url, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(10000), body: JSON.stringify({ topic: NT.topic, title: n ? `В сети ${n} ${people(n)}` : 'В игре никого нет', message: (c.length > 1 ? `Зашли: ${c.length}. ` : c.length ? `Кто-то зашёл ${c[0].fresh ? 'впервые' : 'снова'}, ${c[0].phone ? 'телефон' : 'компьютер'}. ` : 'Кто-то вышел из игры. ') + 'Посещений сегодня: ' + (days[d] ? days[d].visits : 0), tags: ['tennis'] }) }).then(r => { if (!r.ok) console.error('ntfy: ' + r.status); }, e => console.error('ntfy: ' + e.message));
   }, wait); NT.tm.unref();
 }
-const sweep = () => { const t = Date.now(); for (const [k, v] of seen) { if (v.on && t - v.at > HERE) { v.on = false; v.row.out = v.at; note(); } if (!v.on && t - v.at > 6 * 3600000) seen.delete(k); } };
-setInterval(sweep, 10000).unref();
+const sweep = () => { const t = Date.now(); for (const [k, v] of seen) { if (v.on && t - v.at > HERE) { v.on = false; v.row.out = v.at; } if (v.live && !v.on && t - v.at > NT.away) { v.live = false; note(); } if (!v.on && t - v.at > 6 * 3600000) seen.delete(k); } };
+setInterval(sweep, +process.env.SWEEP || 10000).unref();
 function hit(url) {
   const q = new URLSearchParams(url.split('?')[1] || ''), id = q.get('i') || '', t = Date.now(); if (!/^[a-f0-9]{16}$/.test(id)) return false; let v = seen.get(id);
-  if (q.get('e')) { if (v && v.on) { v.on = false; v.at = t; v.row.out = t; note(); } return true; }
+  if (q.get('e')) { if (v && v.on) { v.on = false; v.at = t; v.row.out = t; } return true; }
   if (!v) {
     if (seen.size >= 5000) return false; const phone = q.get('d') === 'p', fresh = q.get('n') === '1', D = days[day(t)] = days[day(t)] || { visits: 0, fresh: 0 };
     v = { row: { in: t, out: 0, phone, fresh } }; seen.set(id, v); log.unshift(v.row); if (log.length > 40) log.pop(); sum.visits++; sum[phone ? 'phone' : 'pc']++; D.visits++; if (fresh) { sum.fresh++; D.fresh++; }
   }
-  if (!v.on) note(); v.on = true; v.at = t; v.row.out = 0; sum.peak = Math.max(sum.peak, nowIn()); return true;
+  if (!v.live) { v.live = true; NT.came.push(v.row); note(); } v.on = true; v.at = t; v.row.out = 0; sum.peak = Math.max(sum.peak, nowIn()); return true;
 }
 const stat = () => { sweep(); return { now: nowIn(), today: days[day(Date.now())] || { visits: 0, fresh: 0 }, since: clock(T0), all: sum, days, last: log.map(r => ({ came: clock(r.in), left: clock(r.out), device: r.phone ? 'телефон' : 'компьютер', first: r.fresh })) }; };
 const statPage = () => { const s = stat(), c = (n, t) => `<div><b>${n}</b>${t}</div>`; return `<!DOCTYPE html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><meta http-equiv="refresh" content="15"><title>Сейчас в игре: ${s.now}</title><style>body{margin:0;background:#0e3d2f;color:#fff;font:17px/1.4 system-ui,sans-serif;padding:24px 16px}main{max-width:640px;margin:auto}h1{font-size:22px;margin:0 0 16px}.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}.g div{background:#0a2c20;border-radius:12px;padding:14px;color:#cfe6dc}.g b{display:block;font-size:38px;line-height:1.1;color:#fff}.g div:first-child{background:#dcf047;color:#0c211a}.g div:first-child b{color:#0c211a}h2{font-size:18px;margin:26px 0 8px}table{width:100%;border-collapse:collapse;font-size:15px}td,th{text-align:left;padding:7px 6px;border-bottom:1px solid #ffffff24;font-variant-numeric:tabular-nums}p{color:#cfe6dc;font-size:14px}</style><main><h1>Tennis Champions 3D</h1><div class="g">${c(s.now, 'сейчас в игре') + c(s.today.visits, 'посещений сегодня') + c(s.today.fresh, 'новых сегодня') + c(s.all.visits, 'всего') + c(s.all.peak, 'рекорд онлайн') + c(s.all.phone + ' / ' + s.all.pc, 'телефон / компьютер')}</div><h2>Кто заходил</h2>${s.last.length ? '<table><tr><th>Зашёл<th>Вышел<th>Устройство<th></tr>' + s.last.map(r => `<tr><td>${r.came}<td>${r.left || 'сейчас в игре'}<td>${r.device}<td>${r.first ? 'впервые' : ''}</tr>`).join('') + '</table>' : '<p>Пока никого не было.</p>'}<p>Счёт идёт с ${s.since}. После сна или обновления сервера он начинается заново. Страница обновляется сама.</p></main></html>`; };

@@ -3841,11 +3841,13 @@ Shell.boot();
 /* Счётчик «сейчас в игре»: случайный номер вкладки, телефон или компьютер, первый ли раз. Имён и адресов нет */
 const Here = {
   id: '', tm: 0, first: 0,
-  hit(end) { const u = `hit?i=${this.id}&d=${Input.touch || matchMedia('(pointer: coarse)').matches ? 'p' : 'c'}&n=${this.first}${end ? '&e=1' : ''}`; try { if (end && navigator.sendBeacon) navigator.sendBeacon(u); else fetch(u, { method: 'POST', keepalive: true }).catch(() => { }); } catch (e) { } },
+  hit(end) { if (this.mine) return; try { localStorage.setItem('tc3d-tab', JSON.stringify({ id: this.id, t: Date.now(), n: this.first })); } catch (e) { } const u = `hit?i=${this.id}&d=${Input.touch || matchMedia('(pointer: coarse)').matches ? 'p' : 'c'}&n=${this.first}${end ? '&e=1' : ''}`; try { if (end && navigator.sendBeacon) navigator.sendBeacon(u); else fetch(u, { method: 'POST', keepalive: true }).catch(() => { }); } catch (e) { } },
   go() { clearInterval(this.tm); if (document.hidden) return this.hit(1); this.hit(); this.tm = setInterval(() => this.hit(), 25000); },
+  /* Пять быстрых нажатий на слово «Настройки»: этот телефон больше не считается (для автора игры). Ещё пять возвращают счёт */
+  tap(e) { const h = e.target.closest && e.target.closest('h2'); if (!h || UI.cur !== 'settings') return; const t = Date.now(); this.taps = (this.taps || []).filter(x => t - x < 3000); this.taps.push(t); if (this.taps.length < 5) return; this.taps = []; if (!this.mine) this.hit(1); this.mine = !this.mine; try { localStorage.setItem('tc3d-mine', this.mine ? '1' : ''); } catch (x) { } if (!this.mine) this.go(); const o = h.textContent; h.textContent = this.mine ? 'Тебя не считаем' : 'Снова считаем'; setTimeout(() => { h.textContent = o; }, 1800); },
   boot() {
-    if (!Shell.on) return; this.id = [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, '0')).join('');
-    try { this.first = localStorage.getItem('tc3d-was') ? 0 : 1; localStorage.setItem('tc3d-was', '1'); } catch (e) { }
+    if (!Shell.on) return; $('#screen').addEventListener('click', e => this.tap(e)); this.id = [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, '0')).join('');
+    try { this.first = localStorage.getItem('tc3d-was') ? 0 : 1; localStorage.setItem('tc3d-was', '1'); const l = JSON.parse(localStorage.getItem('tc3d-tab') || 'null'); if (l && /^[a-f0-9]{16}$/.test(l.id) && Date.now() - l.t < 18e5) { this.id = l.id; this.first = l.n ? 1 : 0; } this.mine = localStorage.getItem('tc3d-mine') === '1'; } catch (e) { }
     this.go(); document.addEventListener('visibilitychange', () => this.go()); addEventListener('pagehide', () => { clearInterval(this.tm); this.hit(1); });
   }
 };
