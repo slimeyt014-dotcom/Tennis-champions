@@ -2,8 +2,8 @@
 'use strict';
 const FILES = {
  "index.html": "6681df1e7755",
- "style.css": "680d468431b1",
- "script.js": "d5a69fc34e3d",
+ "style.css": "5e55dc0e28f4",
+ "script.js": "ea5094c739cb",
  "manifest.webmanifest": "2129db820f2e",
  "lib/three.min.js": "170c6789f432",
  "fonts/sofia-sans-cyrillic-wght-normal.woff2": "292d82dc1d98",
@@ -18,7 +18,7 @@ const FILES = {
  "people/b_staff.js": "4769ea990396",
  "people/b_tank.js": "d4822440650f",
  "people/b_woman.js": "9e04de8993e4",
- "people/comm.js": "134b84b6affb",
+ "people/comm.js": "c6fad753dda3",
  "people/courts.js": "a5e76f335174",
  "people/crowd.js": "ae64f03c0d16",
  "people/faces.js": "5f879c38c2a5",
@@ -39,18 +39,18 @@ const FILES = {
  "people/h_ump.js": "bc818bddfc34",
  "people/h_viktor.js": "c09ffaa91ef6",
  "people/looks.js": "4c62de60d392",
- "people/t_amara.js": "3171e1fc0b58",
- "people/t_isabel.js": "642789f34609",
- "people/t_kenji.js": "1ba183141019",
- "people/t_leo.js": "f3f49777ea19",
- "people/t_matteo.js": "0bc3d40d0e54",
- "people/t_minef.js": "e87b8393692a",
- "people/t_minem.js": "fa72896e577f",
- "people/t_nika.js": "6a8189fd19da",
- "people/t_sofia.js": "80008782f727",
- "people/t_viktor.js": "e0c98dcd4728",
- "people/voice.js": "cce451fa5f32",
- "people/wow.js": "e1aa68cb0f3e"
+ "people/t_amara.js": "cb50d1228bfd",
+ "people/t_isabel.js": "3de99a438beb",
+ "people/t_kenji.js": "7a870b2d8699",
+ "people/t_leo.js": "07028f80027f",
+ "people/t_matteo.js": "23ad5c0c0865",
+ "people/t_minef.js": "f6589282b0d4",
+ "people/t_minem.js": "0c5391bd7a22",
+ "people/t_nika.js": "902ad31d7527",
+ "people/t_sofia.js": "141d07a7639a",
+ "people/t_viktor.js": "9050c9a47a9c",
+ "people/voice.js": "3da9aaa136a1",
+ "people/wow.js": "9680b14bea80"
 };
 const BOX = 'tc3d-files', BASE = new URL('./', self.location).href;
 const CORE = f => !/^people\/(t_|h_|b_|voice|comm|wow)/.test(f);
