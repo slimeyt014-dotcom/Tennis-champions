@@ -401,3 +401,4 @@ body { -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; -w
 .hnav .admb{color:#dcf047}
 .top h2{touch-action:manipulation}
 .adm .acode{font-weight:800;font-size:27px;line-height:1.2;letter-spacing:.5px;margin:0;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+#toast:not(.on){visibility:hidden;transition:transform .35s,visibility 0s .4s}
