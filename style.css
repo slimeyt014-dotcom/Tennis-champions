@@ -399,3 +399,4 @@ body { -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; -w
 /* Режим автора */
 .adm{overflow:auto;display:flex;flex-direction:column;gap:12px;max-width:760px;width:100%;margin:0 auto;min-height:0}.adm input{width:100%;min-height:48px;font-size:18px}.adm .aerr{color:#ffb3a3;font-weight:700}.adm .a-find{color:#dcf047}.adm .herel em{font-style:normal;opacity:.75}.adm .btn.wide{margin-top:12px}
 .hnav .admb{color:#dcf047}
+.top h2{touch-action:manipulation}
