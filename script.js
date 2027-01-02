@@ -135,7 +135,8 @@ const TOURS = [
 /* Дуэли: арена зависит от числа кубков */
 const DUEL = [{ at: 0, court: 'hard' }, { at: 120, court: 'grass' }, { at: 300, court: 'clay' }, { at: 550, court: 'arena' }];
 /* Сила бота в дуэли растёт медленно: 0 кубков — супер слабый, 1000 — слабый, 3500 — почти средний, 10 000 — сильный. Проиграли — следующий бот ещё немного слабее */
-const duelLv = c => clamp(-1 + .5 * Math.pow(Math.max(0, c) / 1000, .6) + num(save.duelAdj, -.45, .15, 0), LV_MIN, 1.8);
+const BUILD = '02.01.2027, 09:49';
+const duelLv = c => clamp(-1 + .25 * Math.pow(Math.max(0, c) / 1000, .7) + num(save.duelAdj, -.45, .15, 0), LV_MIN, 1.8);
 const duelOf = c => { let i = 0; DUEL.forEach((d, k) => { if (c >= d.at) i = k; }); return i; };
 const EMOTES = ['Удачи!', 'Отличный удар!', 'Вот это да!', 'Повезло…', 'Ещё не конец!', 'Спасибо за игру'];
 const ROUNDS = ['Четвертьфинал', 'Полуфинал', 'Финал'];
@@ -1498,7 +1499,8 @@ class AI {
     const M = this.mem, L = []; if (this.lv < .15 || M.n < 14) return L; if (M.drop > .10) L.push('Часто встречает укороченные и стал стоять ближе к корту.'); if (M.net > .26) L.push('Запомнил ваши выходы к сетке: чаще обводит и бросает свечу.'); if (M.pow > .42) L.push('Отошёл глубже, чтобы успевать за сильными ударами.'); if (M.nb > 6 && M.nf > 6 && Math.abs(M.fh - M.bh) > .07) L.push(M.bh < M.fh ? 'Нашёл слабое место и чаще играет вам под удар слева.' : 'Чаще играет вам под удар справа: там вы ошибались больше.');
     if (Math.abs(this.hab) > .45) L.push(`Ждёт удары ${(this.hab > 0) === (this.m.pl[0].side > 0) ? 'вправо' : 'влево'}: туда вы бьёте чаще.`); for (const [i, n] of [[1, 'справа'], [0, 'слева']]) { const l = this.lean(!i); if (Math.abs(l) > .4) L.push(`Угадывает подачу ${l > 0 ? 'в боковую линию' : 'в центр'}, когда вы подаёте ${n === 'справа' ? 'слева' : 'справа'}.`); } return L.slice(0, 3);
   }
-  set(lv) { this.lv = lv; this.k = aiParams(lv); }
+  /* Все боты мягче своей подписи: игрок с телефона не обязан играть идеально */
+  set(lv) { lv = -1 + (lv + 1) * (this.m.mode === 'demo' ? 1 : .82); this.lv = lv; this.k = aiParams(lv); }
   update(dt) {
     const m = this.m, p = this.p, b = m.ball, k = this.k;
     if (m.state === 'rally') {
@@ -3391,7 +3393,7 @@ const newsList = () => {
   const o = [], S = Prog, d = S.left(); o.push([`Сезон «${S.theme.n}»`, `${S.theme.d}. До конца ${Cal.days(d)}.`, 's30']); const A1 = EVENTS.filter(e => Events.active(e)); if (A1.length) o.push([A1.length > 1 ? `Сейчас открыто событий: ${A1.length}` : `Открыто: ${A1[0].n}`, A1.map(e => e.n).join(', '), 'events']); const W = save.world; if (W.log && W.log[0]) o.push([W.log[0][1] ? 'Рейтинг растёт' : 'Рейтинг ждёт реванша', `После матча с соперником ${W.log[0][0]}: ${W.log[0][2] > 0 ? '+' : '−'}${Math.abs(W.log[0][2])}, место ${W.log[0][3]}.`, 'ranking']);
   o.push(['Открылась академия', 'Девять упражнений, оценка тренера и звёзды за каждое.', 'training']); o.push(['Соперники поумнели', 'Шесть манер игры. Перед матчем видно, как играет соперник и что с этим делать.', 'bots']); return o;
 };
-const HUBNAV = [['play', 'Играть'], ['career', 'Карьера'], ['tours', 'Турниры'], ['training', 'Академия'], ['events', 'События'], ['pass', 'Пропуск'], ['shop', 'Магазин'], ['locker', 'Раздевалка'], ['profile', 'Профиль'], ['players', 'Игроки'], ['ranking', 'Рейтинг'], ['settings', 'Настройки']];
+const HUBNAV = [['play', 'Играть'], ['career', 'Карьера'], ['tours', 'Турниры'], ['training', 'Тренировка'], ['events', 'События'], ['pass', 'Пропуск'], ['shop', 'Магазин'], ['locker', 'Раздевалка'], ['profile', 'Профиль'], ['players', 'Игроки'], ['ranking', 'Рейтинг'], ['settings', 'Настройки']];
 const oldUI = { results: UI.results, train: UI.trainResults, settings: UI.settings, play: UI.play, tours: UI.tours, show: UI.show, ranking: UI.ranking };
 Object.assign(UI, {
   show(name, html, cls) { oldUI.show.call(this, name, html, cls); App.pv = null; document.body.classList.toggle('hubon', name === 'menu'); clearTimeout(this.rT); if (['menu', 'results', 'pass', 'event', 'events', 's30', 'profile'].includes(name) && Prog.queue.length) this.rT = setTimeout(() => this.reward(), name === 'results' ? 2300 : 500); },
@@ -3401,7 +3403,7 @@ Object.assign(UI, {
     const w = (go, h, body, c = '') => `<button class="wd ${c}" data-act="go" data-arg="${go}"><h3>${h}</h3>${body}</button>`;
     this.show('menu', `<div class="hub"><header class="hbar"><div class="logo"><span>TENNIS</span><strong>CHAMPIONS</strong><em>3D</em></div><button class="hme" data-act="go" data-arg="profile">${bannerSvg(BANNERS[save.me.banner] || BANNERS[0])}${myFace('mid')}<span><b>${esc(save.name || 'Игрок')}</b><small>№ ${Rank.me()} в мире</small>${xpBar(b.k)}</span>${lvBadge(b.l)}</button><button class="hcoin" data-act="go" data-arg="shop" aria-label="Монеты: ${save.coins}, магазин">${coin(save.coins)}</button></header>
       <nav class="hnav">${HUBNAV.map(([k, n]) => `<button data-act="go" data-arg="${k}">${ic(k)}<b>${n}</b>${dot[k] ? `<i>${dot[k]}</i>` : ''}</button>`).join('')}</nav>
-      <div class="hmid"><button class="hplay" data-act="duel"><b>БЫСТРЫЙ МАТЧ</b><span>Дуэль до 7 очков, ищем живого соперника</span></button><div class="hsub">${btn('go', 'Все режимы', '', 'play')}${btn('go', C ? 'Карьера: ' + C.n : 'Карьера', '', 'career')}</div></div>
+      <div class="hmid"><button class="hplay" data-act="duel"><b>БЫСТРЫЙ МАТЧ</b><span>Дуэль до 7 очков, ищем живого соперника</span></button><div class="hsub">${btn('go', 'ПРОКАЧАТЬ УДАРЫ', 'htr', 'training')}${btn('go', 'Все режимы', '', 'play')}${btn('go', C ? 'Карьера: ' + C.n : 'Карьера', '', 'career')}</div></div>
       <aside class="hside">${w('pass', `Пропуск «${Prog.theme.n}»`, `<p class="big"><b>${tr}</b><span>из ${PASS_N}</span>${rd ? `<em>Забрать: ${rd}</em>` : ''}</p>${xpBar(tr >= PASS_N ? 1 : s.xp % PASS_XP / PASS_XP)}<small>${tr >= PASS_N ? 'Пропуск пройден' : `Ещё ${PASS_XP - s.xp % PASS_XP} XP до следующей награды`}</small>`, 'wpass')}
         ${w('quests', `Задания дня${qn ? '' : ' выполнены'}`, `<ul>${Q.map(q => `<li class="${q.ok ? 'ok' : ''}"><span>${q.t}</span><em>${Math.min(q.v, q.n)}/${q.n}</em>${xpBar(q.v / q.n)}</li>`).join('')}</ul>`)}
         ${w('events', 'События', `<ul class="evs">${evA.map(e => `<li style="--ec:${e.c[0]}"><b>${e.n}</b><small>${Events.when(e)}</small></li>`).join('')}${evN.slice(0, evA.length > 1 ? 1 : 2).map(e => `<li class="nx"><b>${e.n}</b><small>${Events.when(e)}</small></li>`).join('')}</ul>`)}
@@ -3620,7 +3622,7 @@ const freeTrain = UI.training;
 Object.assign(UI, {
   training() {
     App.demo(); freeTrain.call(this); const old = $('.scr-training .cards').innerHTML, n = Acad.stars(), nx = DRILLS.find(d => !Acad.get(d.id).s) || DRILLS.find(d => Acad.get(d.id).s < 3) || DRILLS[0];
-    this.show('training', head('Академия тенниса', 'menu', btn('pickme', 'Теннисист: ' + esc(charById(save.me.char).short), 'chip', 'training')) + `<section class="achead"><div><p>${Acad.rank()}</p><h3>${n} из ${DRILLS.length * 3}</h3><span>звёзд собрано. ${n === 27 ? 'Все упражнения пройдены на отлично.' : `Дальше: ${nx.n.toLowerCase()}.`}</span>${xpBar(n / 27)}</div>${btn('drill', n ? 'ПРОДОЛЖИТЬ' : 'НАЧАТЬ ОБУЧЕНИЕ', 'main', nx.id)}</section><ol class="drills">${DRILLS.map((d, i) => { const q = Acad.get(d.id); return `<li><button data-act="drill" data-arg="${d.id}">${drillMap(d)}<span><em>${i + 1}</em><b>${d.n}</b><small>${d.goal}</small>${starRow(q.s)}<i>${q.n ? `Лучший результат ${q.b}%` : 'Ещё не пройдено'}</i></span></button></li>`; }).join('')}</ol><h3 class="sech">Свободная тренировка <small>без звёзд, на рекорд</small></h3><div class="cards three free">${old}</div>`);
+    this.show('training', head('Тренировка', 'menu', btn('pickme', 'Теннисист: ' + esc(charById(save.me.char).short), 'chip', 'training')) + `<section class="achead"><div><p>${Acad.rank()}</p><h3>${n} из ${DRILLS.length * 3}</h3><span>звёзд собрано. ${n === 27 ? 'Все упражнения пройдены на отлично.' : `Дальше: ${nx.n.toLowerCase()}.`}</span>${xpBar(n / 27)}</div>${btn('drill', n ? 'ПРОДОЛЖИТЬ' : 'НАЧАТЬ ОБУЧЕНИЕ', 'main', nx.id)}</section><ol class="drills">${DRILLS.map((d, i) => { const q = Acad.get(d.id); return `<li><button data-act="drill" data-arg="${d.id}">${drillMap(d)}<span><em>${i + 1}</em><b>${d.n}</b><small>${d.goal}</small>${starRow(q.s)}<i>${q.n ? `Лучший результат ${q.b}%` : 'Ещё не пройдено'}</i></span></button></li>`; }).join('')}</ol><h3 class="sech">Свободная тренировка <small>без звёзд, на рекорд</small></h3><div class="cards three free">${old}</div>`);
   },
   drill(id) {
     if (id) this.drId = id; const D = drillOf(this.drId), q = Acad.get(D.id), i = DRILLS.indexOf(D); App.demo(); this.show('drill', head(D.n, 'training', `<span class="hinfo">${i + 1} из ${DRILLS.length}</span>`) + `<div class="drill"><div class="panel dm1">${drillMap(D)}</div><div class="panel dt1"><p class="lbl">Цель</p><h3>${D.goal}</h3><p>${D.d}</p><h4>Подсказки тренера</h4><ul class="dotl">${D.tips.map(t => `<li>${t}</li>`).join('')}</ul>${D.shot || D.key ? `<p class="dkey">${Input.touchOn || Input.touchSeen ? `Кнопка на экране: <b>${{ top: 'ТОПСПИН', slice: 'РЕЗ', lob: 'СВЕЧА', drop: 'УКОР', serve: 'УДАР', run: 'БЕГ' }[D.shot || D.key]}</b>` : `Клавиша: <kbd>${keyLabel(save.set.keys[D.key === 'serve' ? 'hit' : D.shot || D.key])}</kbd>`}</p>` : ''}</div>
@@ -3628,7 +3630,7 @@ Object.assign(UI, {
   },
   drillEnd(m, r) {
     const D = m.D, i = DRILLS.indexOf(D), nx = DRILLS[i + 1], word1 = r.s === 3 ? 'Отлично' : r.s === 2 ? 'Хорошо' : r.s === 1 ? 'Зачёт' : 'Пока не вышло', big = D.id === 'long' ? `${m.tr.best} ${plural(m.tr.best, 'удар', 'удара', 'ударов')}` : `${r.v}%`, ex = D.id === 'move' ? `Время: ${m.ms.toFixed(1).replace('.', ',')} с` : D.id === 'react' && m.rs ? `Средняя реакция: ${(m.rs.reduce((a, b) => a + b, 0) / m.rs.length).toFixed(2).replace('.', ',')} с` : D.id === 'serve' && m.tr.fast ? `Самая быстрая подача: ${m.tr.fast} км/ч` : `Попаданий: ${m.lg.filter(q => q.p > 4).length} из ${D.max}`;
-    this.show('results', `<div class="res ${r.s ? 'win' : 'lose'} dres"><p class="lbl">Академия: ${D.n.toLowerCase()}</p>${starRow(r.s, 'xl')}<h1>${word1}: ${big}</h1><p>${D.id === 'long' ? 'Лучшая серия из трёх попыток' : ex}${r.rec ? '. <b>Новый рекорд!</b>' : `. Ваш рекорд: ${Acad.get(D.id).b}%`}</p>${m.lg.length ? `<ol class="shots" aria-label="Баллы по попыткам">${m.lg.map(q => `<li class="s${q.p > 7 ? 3 : q.p > 4 ? 2 : q.p ? 1 : 0}">${q.p}</li>`).join('')}</ol>` : ''}<p class="advice"><b>Тренер:</b> ${Acad.advice(m, r.v)}</p>${this.rwPanel(m)}<div class="pair stick">${btn('rematch', 'ЕЩЁ РАЗ', r.s ? '' : 'main')}${nx ? btn('drill', 'ДАЛЬШЕ: ' + nx.n.toUpperCase(), r.s ? 'main' : '', nx.id) : ''}${btn('go', 'В АКАДЕМИЮ', !nx && r.s ? 'main' : '', 'training')}</div></div>`); this.rwAnim(m);
+    this.show('results', `<div class="res ${r.s ? 'win' : 'lose'} dres"><p class="lbl">Академия: ${D.n.toLowerCase()}</p>${starRow(r.s, 'xl')}<h1>${word1}: ${big}</h1><p>${D.id === 'long' ? 'Лучшая серия из трёх попыток' : ex}${r.rec ? '. <b>Новый рекорд!</b>' : `. Ваш рекорд: ${Acad.get(D.id).b}%`}</p>${m.lg.length ? `<ol class="shots" aria-label="Баллы по попыткам">${m.lg.map(q => `<li class="s${q.p > 7 ? 3 : q.p > 4 ? 2 : q.p ? 1 : 0}">${q.p}</li>`).join('')}</ol>` : ''}<p class="advice"><b>Тренер:</b> ${Acad.advice(m, r.v)}</p>${this.rwPanel(m)}<div class="pair stick">${btn('rematch', 'ЕЩЁ РАЗ', r.s ? '' : 'main')}${nx ? btn('drill', 'ДАЛЬШЕ: ' + nx.n.toUpperCase(), r.s ? 'main' : '', nx.id) : ''}${btn('go', 'К ТРЕНИРОВКАМ', !nx && r.s ? 'main' : '', 'training')}</div></div>`); this.rwAnim(m);
   }
 });
 const acOn = UI.on; UI.on = function (a, v) { if (a === 'drill') return this.drill(v); if (a === 'drplay') return Acad.play(v); return acOn.call(this, a, v); };
@@ -3829,8 +3831,8 @@ const Shell = {
     addEventListener('appinstalled', () => { this.ask = null; this.done = true; this.paint(); });
     const had = !!navigator.serviceWorker.controller; let once = false;
     /* Новая версия включается с заставки или когда игрок вернулся в меню игры из другого приложения: посреди матча страница не перезагрузится */
-    let back = false, seen = Date.now(); const calm = () => UI.cur === 'title' || back && UI.cur === 'menu' && !Net.room && !Finder.on && (!App.match || App.match.mode === 'demo');
-    const swap = this.swap = () => { const w = this.reg && this.reg.waiting; if (w && had && calm()) w.postMessage('go'); };
+    let back = false, seen = Date.now(); const calm = () => this.force || UI.cur === 'title' || UI.cur === 'menu' && performance.now() < 60000 && !Net.room && !Finder.on || back && UI.cur === 'menu' && !Net.room && !Finder.on && (!App.match || App.match.mode === 'demo');
+    const swap = this.swap = () => { const w = this.reg && this.reg.waiting; if (!w || !had) return; if (calm()) w.postMessage('go'); else this.news(); };
     document.addEventListener('visibilitychange', () => { if (document.hidden) { back = false; return; } back = true; setTimeout(() => { back = false; }, 20000); swap(); if (this.reg && Date.now() - seen > 60000) { seen = Date.now(); this.reg.update().catch(() => { }); } });
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (!had || once || !calm()) return; once = true; location.reload(); });
     navigator.serviceWorker.addEventListener('message', e => { if (e.data === 'full') { this.ready = true; if (UI.cur === 'settings') this.paint(); } });
@@ -3839,6 +3841,8 @@ const Shell = {
       return navigator.serviceWorker.ready;
     }).then(r => setTimeout(() => { if (r.active) r.active.postMessage('fill'); }, 9000)).catch(() => { });
   },
+  /* Новая версия скачана, а игрок уже в меню: плашка с кнопкой */
+  news() { const w = this.reg && this.reg.waiting, h = UI.cur === 'menu' && $('.hplay'); if (!w || !h || $('.hup')) return; h.insertAdjacentHTML('beforebegin', '<button class="hup" data-act="appnew"><b>Вышла новая версия</b><span>Нажмите, чтобы обновить</span></button>'); },
   get can() { return this.on && !this.alone && !this.done && (!!this.ask || this.ios); },
   html() {
     if (!this.on) return ''; const off = this.ready ? 'Игра сохранена на устройстве и работает без интернета. Для матча с другом интернет нужен.' : 'Игра сохраняется на устройство, чтобы работать без интернета.';
@@ -3852,9 +3856,10 @@ const Shell = {
   async add() { if (!this.ask) { if (this.ios) { this.tip = true; this.paint(); } return; } const e = this.ask; this.ask = null; try { e.prompt(); await e.userChoice; } catch (x) { } this.paint(); }
 };
 const shellUI = { settings: UI.settings, title: UI.title, on: UI.on };
-UI.settings = function (a) { const r = shellUI.settings.call(this, a), S = $('.sets'); if (S && Shell.on && !Input.m) S.insertAdjacentHTML('beforeend', Shell.html()); return r; };
+UI.settings = function (a) { const r = shellUI.settings.call(this, a), S = $('.sets'); if (S && Shell.on && !Input.m) S.insertAdjacentHTML('beforeend', Shell.html()); if (S) S.insertAdjacentHTML('beforeend', `<p class="bver">Версия игры: ${BUILD}</p>`); return r; };
+const shellMenu = UI.menu; UI.menu = function () { const r = shellMenu.apply(this, arguments); if (Shell.swap) Shell.swap(); return r; };
 UI.title = function () { const r = shellUI.title.apply(this, arguments); Shell.paint(); if (Shell.swap) Shell.swap(); return r; };
-UI.on = function (a, v) { if (a === 'appadd') return Shell.add(); return shellUI.on.call(this, a, v); };
+UI.on = function (a, v) { if (a === 'appadd') return Shell.add(); if (a === 'appnew') { const w = Shell.reg && Shell.reg.waiting; Shell.force = true; if (w) w.postMessage('go'); else location.reload(); return; } return shellUI.on.call(this, a, v); };
 Shell.boot();
 /* Счётчик «сейчас в игре»: случайный номер вкладки, телефон или компьютер, первый ли раз. Имён и адресов нет */
 const Here = {
@@ -4152,7 +4157,7 @@ Object.assign(UI, {
       <div class="panel ds1"><h3>Уровень ${q.l} <small>из ${Gym.MAX}</small></h3>${gymBar(q)}<p>${q.n ? `${q.v} из ${q.n} очков до уровня ${q.l + 1}` : 'Удар прокачан полностью.'}</p><p><b>Сейчас:</b> ${Gym.txt(g, q.l)}.${q.n ? `<br><b>Уровень ${q.l + 1}:</b> ${Gym.txt(g, q.l + 1)}.` : ''}</p><p>${g.rule}.</p>${btn('drplay', 'НА КОРТ', 'main wide', g.id)}</div></div>`);
   },
   gymEnd(m, r) {
-    const g = m.D, up = r.b.l > r.a.l; this.show('results', `<div class="res ${r.v >= 45 || up ? 'win' : 'lose'} dres"><p class="lbl">Тренировка: ${g.n.toLowerCase()}</p><h1>${up ? `Уровень ${r.b.l}!` : `${r.v}%`}</h1><p>+${r.pt} ${plural(r.pt, 'очко', 'очка', 'очков')} к удару. ${Gym.txt(g, r.b.l)}.</p><div class="gres">${gymBar(r.b)}<p>${r.b.n ? `${r.b.v} из ${r.b.n} до уровня ${r.b.l + 1}` : 'Прокачано полностью!'}</p></div><ol class="shots" aria-label="Баллы по попыткам">${m.lg.map(q => `<li class="s${q.p > 7 ? 3 : q.p > 4 ? 2 : q.p ? 1 : 0}">${q.p}</li>`).join('')}</ol><p class="advice"><b>Тренер:</b> ${Acad.advice(m, r.v)}</p>${this.rwPanel(m)}<div class="pair stick">${btn('rematch', 'ЕЩЁ РАЗ', 'main')}${btn('go', 'В АКАДЕМИЮ', '', 'training')}</div></div>`); this.rwAnim(m);
+    const g = m.D, up = r.b.l > r.a.l; this.show('results', `<div class="res ${r.v >= 45 || up ? 'win' : 'lose'} dres"><p class="lbl">Тренировка: ${g.n.toLowerCase()}</p><h1>${up ? `Уровень ${r.b.l}!` : `${r.v}%`}</h1><p>+${r.pt} ${plural(r.pt, 'очко', 'очка', 'очков')} к удару. ${Gym.txt(g, r.b.l)}.</p><div class="gres">${gymBar(r.b)}<p>${r.b.n ? `${r.b.v} из ${r.b.n} до уровня ${r.b.l + 1}` : 'Прокачано полностью!'}</p></div><ol class="shots" aria-label="Баллы по попыткам">${m.lg.map(q => `<li class="s${q.p > 7 ? 3 : q.p > 4 ? 2 : q.p ? 1 : 0}">${q.p}</li>`).join('')}</ol><p class="advice"><b>Тренер:</b> ${Acad.advice(m, r.v)}</p>${this.rwPanel(m)}<div class="pair stick">${btn('rematch', 'ЕЩЁ РАЗ', 'main')}${btn('go', 'К ТРЕНИРОВКАМ', '', 'training')}</div></div>`); this.rwAnim(m);
   }
 });
 window.TC3D = { duelLv, Gym, GYM, GE, Adm, ADM, Foes, TGoals, statPack, statTable, Acad, DRILLS, Drill, PLAY, playOf, AI, Gfx, Sys, QUAL, Prog, Quests, Events, EVENTS, Cal, Store, THEMES, passOf, lvOf, LV_SUM, Q_DAY, Q_WEEK, EMOTES2, ENTRIES, AURAS, FX, MODELS, SHOES, SOCKS, HATS, BANNERS, FRAMES, TOURS, findSrc, srcText, FXF, Athlete, Talk, TALK, Buddy, Wow, WOW, BOTS, aiParams, Net, Finder, Prem, PREM, NetMatch, Rank, Rivals, Season, SEASON, CM, Comm, COMM, Show, WX, FACES, HAIRS, HAIR_COL, TONES, WEAR, mineChar, newMine, syncMine, CAREER, ACH, Meta, KITS, RACKETS, BANDS, BALLS, Pad, People, Athlete, App, UI, Input, Score, Snd, solveShot, predict, flight, bounceOn, fly, FORMATS, COURTS, CHARS, get save() { return save; }, set save(v) { save = v; }, get world() { return W3; }, Match };
