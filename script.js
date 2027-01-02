@@ -134,6 +134,8 @@ const TOURS = [
 ];
 /* Дуэли: арена зависит от числа кубков */
 const DUEL = [{ at: 0, court: 'hard' }, { at: 120, court: 'grass' }, { at: 300, court: 'clay' }, { at: 550, court: 'arena' }];
+/* Сила бота в дуэли растёт медленно: 0 кубков — супер слабый, 1000 — слабый, 3500 — почти средний, 10 000 — сильный. Проиграли — следующий бот ещё немного слабее */
+const duelLv = c => clamp(-1 + .5 * Math.pow(Math.max(0, c) / 1000, .6) + num(save.duelAdj, -.45, .15, 0), LV_MIN, 1.8);
 const duelOf = c => { let i = 0; DUEL.forEach((d, k) => { if (c >= d.at) i = k; }); return i; };
 const EMOTES = ['Удачи!', 'Отличный удар!', 'Вот это да!', 'Повезло…', 'Ещё не конец!', 'Спасибо за игру'];
 const ROUNDS = ['Четвертьфинал', 'Полуфинал', 'Финал'];
@@ -1436,9 +1438,10 @@ function planIntercept(p, path, o = {}) {
   let best = null, bc = 1e9; const v = p.spd * (o.sprint === false ? 1 : 1.25) * (o.move || 1), sc = p.a.scale;
   for (let i = 0; i < path.length; i += 2) {
     const s = path[i]; if (s.z * p.side < .5 || s.bn >= 2) continue; const vol = s.bn === 0; if (vol && !o.volley) continue; if (s.y < .3 || s.y > 2.35 * sc) continue;
+    const up = o.oh && vol && s.y > 2.08 * sc && path[i + 2] && path[i + 2].y < s.y; /* свеча идёт вниз: бьём над головой */ if (o.oh > 1 && !up) continue;
     for (const h of [1, -1]) {
-      const px = clamp(s.x - h * p.side * .75, -9.8, 9.8), pz = clamp((s.z + p.side * .5) * p.side, .9, 18.4) * p.side, d = Math.hypot(px - p.x, pz - p.z), sl = s.t - d / v - (o.wait || 0);
-      const c = Math.abs(s.y - 1.05) * (s.y > 1.6 ? .9 : .55) + (sl < 0 ? -sl * 14 : 0) + d * .05 + s.t * .12 + (h < 0 ? .12 : 0) + (vol ? (o.volley > 1 ? -.35 : .5) : 0); if (c < bc) { bc = c; best = { x: px, z: pz, t: s.t, y: s.y, bx: s.x, bz: s.z, late: sl < -.05, vol }; }
+      if (o.hand && h !== o.hand) continue; const px = clamp(s.x - h * p.side * (up ? .5 : .75), -9.8, 9.8), pz = clamp((s.z + p.side * .5) * p.side, .9, 18.4) * p.side, d = Math.hypot(px - p.x, pz - p.z), sl = s.t - d / v - (o.wait || 0);
+      const c = (up ? Math.abs(s.y - 2.2) : Math.abs(s.y - 1.05) * (s.y > 1.6 ? .9 : .55)) + (sl < 0 ? -sl * 14 : 0) + d * .05 + s.t * .12 + (h < 0 ? .12 : 0) + (vol ? (o.volley > 1 ? -.35 : .5) : 0); if (c < bc) { bc = c; best = { x: px, z: pz, t: s.t, y: s.y, bx: s.x, bz: s.z, late: sl < -.05, vol }; }
     }
   } return best;
 }
@@ -1634,10 +1637,12 @@ class Match {
     if (a.mouse) { x = a.x; z = a.z; } else { x = sg * 2.05 + a.kx * 1.55; z = -p.side * (5.35 + a.kz * .45); }
     return { x: sg * clamp(x * sg, .30, 3.85), z: -p.side * clamp(Math.abs(z), 3.8, 6.0) };
   }
+  /* Прокачка ударов из академии: только у человека и только против компьютера */
+  skl(p, k) { const q = p.human && !p.net && this.o.players[p.idx].sk; return q ? q[k] || 0 : 0; }
   strikeServe(type, q) {
     const p = this.pl[this.srv], b = this.ball, a = this.serveAimPoint(p), k = p.human ? null : this.ai[p.idx].k, base = p.human ? (this.svAim ? lerp(31, 51, q * .55 + this.svAim.c * .45) : lerp(31, 50, q)) : lerp(27, 53, k.serve) * lerp(1, this.ai[p.idx].sty.sv, clamp(this.ai[p.idx].lv + .4)) * lerp(.9, 1, q) * (this.serveNo === 2 ? .82 : 1);
-    const o = { speed: base * this.RL.speed * lerp(.86, 1.06, (p.st.pow - 4) / 6), top: 45, side: 0, margin: .10 }; if (type === 'top' || type === 'lob') { o.speed *= .76; o.top = 330; o.side = 90 * p.side; o.margin = .26; } if (type === 'slice') { o.speed *= .82; o.top = 60; o.side = 260; o.margin = .15; } if (this.svAim && this.svAim.curve) o.side += this.svAim.curve * 260;
-    b.y = clamp(b.y, 2.2 * p.a.scale, 2.95 * p.a.scale); const e = (.45 + 1.15 * (1 - p.acc)) * (p.human ? 1 : k.err * .85 / this.ai[p.idx].sty.svA) * (1 + 2.6 * (1 - q)) * (this.serveNo === 2 && !p.human ? .55 : 1) * (type === 'top' ? .7 : 1) * (!p.human && this.serveNo === 1 && rnd() < .24 ? 3 : 1);
+    const sl = this.skl(p, 'sv'), o = { speed: (1 + sl * .012) * base * this.RL.speed * lerp(.86, 1.06, (p.st.pow - 4) / 6), top: 45, side: 0, margin: .10 }; if (type === 'top' || type === 'lob') { o.speed *= .76; o.top = 330; o.side = 90 * p.side; o.margin = .26; } if (type === 'slice') { o.speed *= .82; o.top = 60; o.side = 260; o.margin = .15; } if (this.svAim && this.svAim.curve) o.side += this.svAim.curve * 260;
+    b.y = clamp(b.y, 2.2 * p.a.scale, 2.95 * p.a.scale); const e = (.45 + 1.15 * (1 - p.acc)) * (p.human ? 1 : k.err * .85 / this.ai[p.idx].sty.svA) * (1 + 2.6 * (1 - q)) * (this.serveNo === 2 && !p.human ? .55 : 1) * (type === 'top' ? .7 : 1) * (!p.human && this.serveNo === 1 && rnd() < .24 ? 3 : 1) * (1 - sl * .05);
     this.launch(p, solveShot(b, a.x, a.z, o), o, { az: gauss() * .015 * e, th: gauss() * .010 * e, v: 1 + gauss() * .012 * e }); this.svAim = null; this.serveLive = true; b.q = q; this.netLet = false; this.serveAt = p.idx; p.stats.fsTot += this.serveNo === 1 ? 1 : 0; p.stats.srv = Math.max(p.stats.srv, b.kmh); this.lastT = { x: a.x, z: a.z }; this.rally = 1; const sw = p.a.sw; sw.mode = 'follow'; sw.s = 0; sw.kind = 'sv'; sw.c.copy(V((b.x - p.x) * p.side, b.y, (b.z - p.z) * p.side).divideScalar(p.a.scale)); p.vy = 1.7;
     this.set('rally'); b.pow = b.kmh > 175; Snd.serve(b.kmh / 210, b.x, p.side < 0 ? 1 : 0); this.contact(p, 'serve', q, clamp((b.kmh - 90) / 110)); if (p.human && !p.net && this.mode !== 'demo') UI.note(q > .95 ? 'Идеальная подача!' : '', '', 'fast'); UI.serveHint(this);
   }
@@ -1678,13 +1683,14 @@ class Match {
       default: o = { speed: 25 + 13.5 * c, top: 55, margin: .22 };
     }
     if (p.human && this.curve) { o.side = (o.side || 0) + this.curve * 300; } this.curve = 0;
+    const sl = this.skl(p, type === 'smash' ? 'sm' : type === 'volley' || Math.abs(p.z) < 5.2 ? 'net' : (b.x - p.x) * p.side >= -.08 ? 'fh' : 'bh'), sv = type === 'drop' || type === 'lob' ? 1 : 1 + sl * (type === 'smash' ? .015 : .009); o.speed *= sv;
     const fl = p.human && !p.net && !this.train ? p.flow || 0 : 0; o.speed *= 1 + fl * .008; o.speed *= this.RL.speed * p.pow * k.pow * (.74 + .26 * q) * (1 - .12 * tired);
     // приём очень быстрой подачи даёт больше погрешности
-    const inc = clamp((Math.hypot(b.vx, b.vz) - 26) / 30), e = (.50 + 1.35 * (1 - p.acc)) * (1 + .75 * c + 1.7 * (1 - q) + .7 * tired + .6 * inc) * (this.train ? 1 : 1 + Math.max(0, this.rally - 8) * .07) * k.err * (type === 'smash' || type === 'volley' ? .8 : 1) * (1 - fl * .035);
+    const inc = clamp((Math.hypot(b.vx, b.vz) - 26) / 30), e = (.50 + 1.35 * (1 - p.acc)) * (1 + .75 * c + 1.7 * (1 - q) + .7 * tired + .6 * inc) * (this.train ? 1 : 1 + Math.max(0, this.rally - 8) * .07) * k.err * (type === 'smash' || type === 'volley' ? .8 : 1) * (1 - fl * .035) * (1 - sl * .045);
     // невынужденная ошибка ИИ: в аут за линию, вбок или в сетку
     let net = false; if (!p.human && !this.ai[p.idx].o.coop && rnd() < k.miss * (this.ai[p.idx].tac === 'attack' ? 1.18 : this.ai[p.idx].tac === 'defend' ? .8 : 1) * this.ai[p.idx].sty.miss * (1 + lerp(2.4, 1.2, clamp((this.ai[p.idx].lv + 1) / 3.6)) * (1 - q) + inc + tired)) { const r = rnd(); if (r < .40) tz = -p.side * (COURT.L + rnd(.25, 1.9)); else if (r < .68) tx = (Math.sign(tx) || 1) * (this.HW + rnd(.2, 1.2)); else net = type !== 'lob' && type !== 'smash'; }
     let mA = 0, mT = 0, mV = 1; if (p.human && this.mis) { /* неточный удар человека: опоздал — мяч срывается в сторону ракетки, поторопился — уводит через корпус; совсем неудобный мяч летит с обода */
-      const M = this.mis, ez = this.train ? .35 : lerp(.45, 1, clamp(((this.o.level === undefined ? 1 : this.o.level) + 1) / 3)) * (M.sw ? .6 : 1) * (save.set.assist === 'auto' ? .75 : 1), bad = Math.max(clamp((.66 - q) / .5), Math.max(M.late, M.early) * .5) * ez; this.mis = null;
+      const M = this.mis, ez = this.train ? .35 : lerp(.45, 1, clamp(((this.o.level === undefined ? 1 : this.o.level) + 1) / 3)) * (M.sw ? .6 : 1) * (save.set.assist === 'auto' ? .75 : 1), bad = Math.max(clamp((.66 - q) / .5), Math.max(M.late, M.early) * .5) * ez * (1 - sl * .05); this.mis = null;
       if (bad > 0) { mA = -M.hand * dir * (M.late - M.early) * bad * .21; mV = 1 - .10 * bad; if (rnd() < (bad - .30) * .85) { mT = rnd() < .5 ? -rnd(.03, .10) : rnd(.04, .16); mA += rnd(-.12, .12); mV *= rnd(.72, .95); this.timing = 'ободом'; this.frameHit = true; } } }
     const S = solveShot(b, tx, tz, o); S.az += mA; S.th += mT; S.v *= mV; if (net) for (let i = 0; i < 40; i++) { const f = flight(b, S.v, S.th, S.az, o.top, o.side || 0); if (f.net < netH(f.nx) - rnd(.05, .5)) break; S.th -= .008; }
     this.lastT = { x: tx, z: tz }; this.ai.forEach((A2, i) => { if (A2 && i % 2 !== p.team) { A2.watch(Math.sign(tx - b.x)); A2.note(p, type, tx, c, q); } }); if (type === 'drop') p.stats.drops++; if (type === 'smash') p.stats.smash++;
@@ -1869,7 +1875,7 @@ class Match {
     if (p.arm && !p.arm.held && this.t - p.arm.rel > (p.arm.sw ? 1.35 : .55)) p.whiff(); if (p.arm && p.arm.held && this.t - p.arm.t > 4) p.arm = null;
     let ix = i.x, iz = i.z, run = i.run; if (Math.hypot(ix, iz) > .15) p.goal = null; if (p.goal) { const gx = p.goal.x - p.x, gz = p.goal.z - p.z, gd = Math.hypot(gx, gz); if (gd < .22) p.goal = null; else { const k = Math.min(1, gd * 1.8) / gd; ix = gx * k; iz = gz * k; run = gd > 1; } } const hot = st === 'rally' && b.last !== p.team && b.last >= 0 && this.mine(p), asst = this.o.two && !this.dbl && save.set.assist === 'auto' ? 'help' : save.set.one && Input.touchOn && !this.o.two && p.idx === 0 ? 'auto' : save.set.assist; // вдвоём автобега нет
     if (hot) {
-      if (!p.plan || (b.bounces && !p.plan.re)) { const path = predict(b, this.surf), near = Math.abs(p.z) < 7.5; const q = planIntercept(p, path, { volley: this.serveLive ? 0 : near ? 2 : 0 }); p.plan = q ? Object.assign(q, { at: this.t + q.t, re: b.bounces }) : { none: 1, re: b.bounces }; if (path.first && !b.bounces) p.plan.land = path.first; }
+      if (!p.plan || (b.bounces && !p.plan.re)) { const path = predict(b, this.surf), near = Math.abs(p.z) < 7.5; const q = planIntercept(p, path, Object.assign({ volley: this.serveLive ? 0 : near ? 2 : 0, oh: near ? 1 : 0 }, this.want && p.idx === 0 ? this.want() : null)); p.plan = q ? Object.assign(q, { at: this.t + q.t, re: b.bounces }) : { none: 1, re: b.bounces }; if (path.first && !b.bounces) p.plan.land = path.first; }
       const P = p.plan; if (!P.none && asst !== 'off') { const dx = P.x - p.x, dz = P.z - p.z, d = Math.hypot(dx, dz), idle = Math.hypot(ix, iz) < .15, left = P.at - this.t;
         if (asst === 'auto' && idle) { p.goto(dt, P.x, P.z, d / p.spd > left * .85); return; }
         if (left < .85 && d < (this.swipeMode ? 2.5 : 1.9) && d > .08 && (idle || ix * dx + iz * dz > -.1)) { const k = idle ? .62 : .35; ix = ix * (1 - k * .5) + dx / Math.max(d, .5) * k; iz = iz * (1 - k * .5) + dz / Math.max(d, .5) * k; } }
@@ -2262,7 +2268,7 @@ const App = {
   },
   /* Дуэль: соперник подбирается по кубкам */
   duel() {
-    const cup = save.cups, i = duelOf(cup), lv = clamp(cup / 420, 0, 2), power = c => c.spd + c.pow + c.acc + c.sta, pool = [...new Set(CHARS.concat(CAREER.flatMap(s => s.foes)))].filter(c => c.id !== save.me.char && c.short !== this.lastFoe).sort((a, b) => power(a) - power(b)), at = Math.round(clamp(cup / 800) * (pool.length - 5)), f = pick(pool.slice(at, at + 5)); this.lastFoe = f.short;
+    const cup = save.cups, i = duelOf(cup), lv = duelLv(cup), power = c => c.spd + c.pow + c.acc + c.sta, pool = [...new Set(CHARS.concat(CAREER.flatMap(s => s.foes)))].filter(c => c.id !== save.me.char && c.short !== this.lastFoe).sort((a, b) => power(a) - power(b)), at = Math.round(clamp(cup / 6000) * (pool.length - 5)), f = pick(pool.slice(at, at + 5)); this.lastFoe = f.short;
     this.play({ mode: 'match', tag: 'duel', title: 'Арена ' + (i + 1), court: DUEL[i].court, fmt: fmtById('tb'), level: lv, cups: [cup, Math.max(0, cup + Math.round(rnd(-18, 24)))], players: [this.me(), this.foe(f)], onEnd: m => this.end(m) });
   },
   kill(k) { const sy = $('#say'); if (sy) sy.className = ''; if (!k) Net.quit(); UI.card(null); if (this.match) { this.match.dispose(); this.match = null; } },
@@ -2272,9 +2278,9 @@ const App = {
   botChar(i) { const c = CHARS.concat(CAREER.flatMap(s => s.foes)), f = n => c.find(x => x.short === n); let r = f(BOTS[i].who); if (r.id === save.me.char) r = f('Штальберг'); return r; },
   bot(i) { const L = save.last, b = BOTS[i]; if (!b) return; if (!unlockedCourt(L.court)) L.court = 'hard'; this.play({ mode: 'match', tag: 'bot', bot: i, title: `Бот ${i + 1}: ${b.n.toLowerCase()}`, court: L.court, fmt: fmtById(L.fmt), level: b.lv, players: [this.me(), this.foe(this.botChar(i))], onEnd: m => this.end(m) }); },
   train(k) { this.play({ mode: k, tag: 'train', court: unlockedCourt(save.last.court) ? save.last.court : 'hard', level: .4, players: [this.me(), this.foe(charById('sofia'))], onEnd: m => { const v = m.mode === 'rally' ? m.tr.best : m.tr.pts, rec = v > save.records[m.mode]; if (rec) save.records[m.mode] = v; m.cn = Math.min(60, Math.round(v * .6)); save.coins += m.cn; Prog.train(m, v); Meta.check(); persist(); Snd.jingle(true); this.menuMusic(); UI.trainResults(m, v, rec); } }); },
-  career() { const C = save.career, s = CAREER[C.tier]; if (!s) return UI.career(); this.play({ mode: 'match', tag: 'career', title: s.n, court: s.court, fmt: fmtById('short'), level: clamp(s.lv + C.foe * .16, 0, 2), show: C.foe === 2 ? { title: s.n, sub: 'Решающий матч этапа', kind: 'big' } : null, players: [this.me(), this.foe(s.foes[C.foe])], onEnd: m => this.end(m) }); },
+  career() { const C = save.career, s = CAREER[C.tier]; if (!s) return UI.career(); this.play({ mode: 'match', tag: 'career', title: s.n, court: s.court, fmt: fmtById('short'), level: clamp(s.lv * 1.05 - .85 + C.foe * .14, -.9, 1.6), show: C.foe === 2 ? { title: s.n, sub: 'Решающий матч этапа', kind: 'big' } : null, players: [this.me(), this.foe(s.foes[C.foe])], onEnd: m => this.end(m) }); },
   newTour(id) { const T0 = TOURS.find(t => t.id === id), pool = CHARS.filter(c => c.id !== save.me.char).concat(CAREER.flatMap(s => s.foes).filter(f => f.id.startsWith('x_'))).sort((a, b) => (a.spd + a.pow + a.acc) - (b.spd + b.pow + b.acc) + gauss() * 3), n = Math.round((pool.length - 7) * clamp(T0.lv / 2)), f = pool.slice(n, n + 7); save.tour = { id, round: 0, fmt: save.tfmt || 'short', field: [null].concat(f), rounds: [[0, 1, 2, 3, 4, 5, 6, 7]] }; persist(); },
-  tour() { const t = save.tour, D = TOURS.find(x => x.id === t.id), f = t.field[t.rounds[t.round][1]]; this.play({ mode: 'match', tag: 'tour', title: D.n + ': ' + ROUNDS[t.round].toLowerCase(), court: D.court, fmt: fmtById(t.fmt), level: clamp(D.lv + t.round * .15, 0, 2), show: t.round === 2 ? { title: 'Финал. ' + D.n, sub: courtById(D.court).n, kind: 'final', cup: D.n } : t.round === 1 ? { title: 'Полуфинал. ' + D.n, sub: courtById(D.court).n, kind: 'semi' } : null, players: [this.me(), this.foe(f)], onEnd: m => this.end(m) }); },
+  tour() { const t = save.tour, D = TOURS.find(x => x.id === t.id), f = t.field[t.rounds[t.round][1]]; this.play({ mode: 'match', tag: 'tour', title: D.n + ': ' + ROUNDS[t.round].toLowerCase(), court: D.court, fmt: fmtById(t.fmt), level: clamp(D.lv - .7 + t.round * .15, -.9, 1.7), show: t.round === 2 ? { title: 'Финал. ' + D.n, sub: courtById(D.court).n, kind: 'final', cup: D.n } : t.round === 1 ? { title: 'Полуфинал. ' + D.n, sub: courtById(D.court).n, kind: 'semi' } : null, players: [this.me(), this.foe(f)], onEnd: m => this.end(m) }); },
   tourOut() { const t = save.tour; if (!t) return; const r = save.tours[t.id] = save.tours[t.id] || {}; r.best = Math.max(r.best || 0, t.round); r.played = (r.played || 0) + 1; save.tour = null; persist(); },
   menuMusic() { Snd.duck = false; Snd.volumes(); },
   end(m) {
@@ -2284,7 +2290,7 @@ const App = {
       Rivals.add(m.pl[1].ch, win, sc, m.o.title || 'Матч'); if (m.o.tag !== 'custom') { const q = Rank.match(m.pl[1].ch, win, m.o.level || 0, clamp(Math.abs(m.pl[0].stats.pts - m.pl[1].stats.pts) / Math.max(1, m.pl[0].stats.pts + m.pl[1].stats.pts) * 2)); m.rk = q; }
       if (m.o.tag === 'bot') { const i = m.o.bot, B = save.bots, q = B[i] = B[i] || { w: 0, l: 0 }; win ? q.w++ : q.l++; if (win && q.w === 1) news.push(`Бот «${BOTS[i].n}» побеждён!` + (BOTS[i + 1] ? ` Следующий: «${BOTS[i + 1].n}»` : ' Это была вершина!')); }
       if (m.o.tag === 'surv') Surv.end(m, win, news); if (m.o.tag === 'season') Season.end(m, win, news); if (m.o.tag === 'event') Events.end(m, win, news);
-      if (m.o.tag === 'duel') { const a = duelOf(save.cups), was = save.cups; if (win) { save.streak++; const bonus = Math.min(10, (save.streak - 1) * 2); const ex = GE.x('cups'), cn = (25 + bonus) * ex; save.cups += cn; news.push(`Кубки: +${cn}${ex > 1 ? ` (ивент ×${ex})` : ''}${bonus ? ` (${bonus} за серию из ${save.streak} ${plural(save.streak, 'победы', 'побед', 'побед')})` : ''}, всего ${save.cups}`); } else { save.streak = 0; save.cups = Math.max(DUEL[a].at, save.cups - 12); news.push(was === save.cups ? 'Кубки не потеряны: ниже своей арены вы не опуститесь' : `Кубки: −${was - save.cups}, всего ${save.cups}`); } save.cupsBest = Math.max(save.cupsBest, save.cups); if (duelOf(save.cups) > a) news.push(`Новая арена: ${courtById(DUEL[duelOf(save.cups)].court).n}`); if (win && save.streak % 3 === 0) { save.points++; news.push('Очко навыка: +1 за три победы подряд'); } }
+      if (m.o.tag === 'duel') { const a = duelOf(save.cups), was = save.cups; if (win) { save.streak++; save.duelAdj = clamp(num(save.duelAdj, -.45, .15, 0) + .05, -.45, .15); const bonus = Math.min(10, (save.streak - 1) * 2); const ex = GE.x('cups'), cn = (25 + bonus) * ex; save.cups += cn; news.push(`Кубки: +${cn}${ex > 1 ? ` (ивент ×${ex})` : ''}${bonus ? ` (${bonus} за серию из ${save.streak} ${plural(save.streak, 'победы', 'побед', 'побед')})` : ''}, всего ${save.cups}`); } else { save.streak = 0; save.duelAdj = clamp(num(save.duelAdj, -.45, .15, 0) - .15, -.45, .15); save.cups = Math.max(DUEL[a].at, save.cups - 12); news.push(was === save.cups ? 'Кубки не потеряны: ниже своей арены вы не опуститесь' : `Кубки: −${was - save.cups}, всего ${save.cups}`); } save.cupsBest = Math.max(save.cupsBest, save.cups); if (duelOf(save.cups) > a) news.push(`Новая арена: ${courtById(DUEL[duelOf(save.cups)].court).n}`); if (win && save.streak % 3 === 0) { save.points++; news.push('Очко навыка: +1 за три победы подряд'); } }
       if (m.o.tag === 'career' && win) { const C = save.career; save.points++; C.foe++; news.push('Очко навыка: +1'); if (C.foe >= 3) { const t = C.tier; save.points++; for (const c of CHARS) if (c.tier === t && !save.chars.includes(c.id)) { save.chars.push(c.id); news.push('Открыт теннисист: ' + c.name); } for (const c of COURTS) if (c.tier === t && !save.courts.includes(c.id)) { save.courts.push(c.id); news.push('Открыт корт: ' + c.n); } for (const c of TOURS) if (c.tier === t && !(C.max > t)) news.push(`Открыт турнир: «${c.n}»`); if (t === 3 && !save.gold) { save.gold = 1; news.push('Получена золотая ракетка'); } C.tier++; C.foe = 0; C.max = Math.max(C.max || 0, C.tier); news.push(`Этап «${CAREER[t].n}» пройден`); } }
       if (m.o.tag === 'tour') { const t = save.tour, D = TOURS.find(x => x.id === t.id); if (!win) { news.push(`Вы выбыли: ${ROUNDS[t.round].toLowerCase()}`); this.tourOut(); } else if (t.round === 2) { const r = save.tours[t.id] = save.tours[t.id] || {}; r.won = (r.won || 0) + 1; r.best = 2; r.played = (r.played || 0) + 1; save.points += D.pts; save.st.tours++; save.tour = null; news.push(`Вы выиграли турнир «${D.n}»!`, `Очки навыка: +${D.pts}`); }
         else { const a = t.rounds[t.round], nx = []; for (let i = 0; i < a.length; i += 2) { if (a[i] === 0) { nx.push(0); continue; } const s = k => { const c = t.field[k]; return c.spd + c.pow + c.acc + c.sta; }; nx.push(rnd() < 1 / (1 + Math.exp((s(a[i + 1]) - s(a[i])) * .22)) ? a[i] : a[i + 1]); } t.rounds.push(nx); t.round++; news.push(`Вы в следующем круге: ${ROUNDS[t.round].toLowerCase()}`); } }
@@ -2703,7 +2709,7 @@ const Rank = {
     this.L = L; L.forEach((e, i) => { e.i = i; this.by[e.c.id] = e; }); const W = save.world; if (!W || !Array.isArray(W.r) || W.r.length !== L.length) save.world = { r: L.map(e => e.r0), me: Math.round(1000 + save.career.tier * 110 + Math.min(save.wins, 40) * 5), peak: 0, best: 0, log: [], n: 0 }; this.note();
   },
   r(e) { return save.world.r[e.i]; },
-  lv(r) { return clamp((r - 1080) / 470, 0, 2); },
+  lv(r) { return clamp((r - 1400) / 430, -.85, 1.6); },
   /* Таблица: тот, за кого вы играете, представлен вашей строкой */
   table() { const L = this.L.filter(e => e.c.id !== save.me.char).map(e => ({ c: e.c, r: this.r(e) })); L.push({ me: 1, c: charById(save.me.char), r: save.world.me }); L.sort((a, b) => b.r - a.r || (a.me ? -1 : 1)); L.forEach((x, i) => { x.n = i + 1; }); return L; },
   me() { return this.table().find(x => x.me).n; },
@@ -2744,7 +2750,7 @@ const Season = {
   },
   ch(k) { const id = this.s.ev.field[k]; return (Rank.by[id] || Rank.L[0]).c; },
   foe() { const v = this.s.ev; return this.ch(v.rounds[v.round][1]); },
-  level(c) { return clamp(Rank.lv(Rank.r(Rank.by[c.id])) * .92 + SDIF[this.s.dif][1] + this.s.ev.round * .06, 0, 2); },
+  level(c) { return clamp(Rank.lv(Rank.r(Rank.by[c.id])) * .92 + SDIF[this.s.dif][1] + this.s.ev.round * .06, -.95, 1.7); },
   sim(a, b) { const x = Rank.r(Rank.by[this.s.ev.field[a]]), y = Rank.r(Rank.by[this.s.ev.field[b]]); return rnd() < 1 / (1 + Math.pow(10, (y - x) / 400)) ? a : b; },
   give(id, p) { this.s.race[id] = (this.s.race[id] || 0) + Math.round(p); },
   /* Доигрываем турнир без вас и раздаём очки */
@@ -3306,7 +3312,7 @@ const Events = {
   key(e) { return e.id + this.start(e); }, st(e) { const E = save.prog.ev, k = this.key(e); if (!E[e.id] || E[e.id].k !== k) E[e.id] = { k, best: 0, tries: 0, got: [], run: null, won: (E[e.id] || {}).won || 0 }; return E[e.id]; },
   goals(e) { return e.steps ? Array.from({ length: e.steps }, (_, i) => [i + 1, 50 + i * 45, 50 + i * 50]) : EV_GOAL[e.id]; },
   when(e) { const d = Cal.day(); if (this.active(e)) { const n = this.last(e) - d; return n ? `Ещё ${Cal.days(n + 1)}` : `Последний день, осталось ${Cal.left()} ч`; } const s = this.next(e); return `Начнётся ${Cal.text(s)}, ${WD[Cal.dow(s)]}`; },
-  level(e, i) { const b = clamp(Rank.lv(save.world.me), 0, 1.7); return e.id === 'champs' ? 1.6 + i * .2 : clamp(b - .25 + i * .28, -.4, 2); },
+  level(e, i) { const b = clamp(Rank.lv(save.world.me), -.7, 1.4); return e.id === 'champs' ? .9 + i * .2 : clamp(b - .2 + i * .22, -.9, 1.7); },
   foe(e, i, seed) { const T1 = Rank.table().filter(x => !x.me), r = seeded(hash(e.id + seed + i)); return e.id === 'champs' ? T1[Math.floor(r() * 4) + (2 - i) * 4].c : T1[clamp(Math.floor(72 - this.level(e, i) * 32 + r() * 12), 0, 98)].c; },
   play(id) {
     const e = this.by(id); if (!e || !this.active(e)) return UI.events(); const s = this.st(e); if (!e.steps) { App.play({ mode: 'serve', tag: 'event', ev: id, evk: s.k, trainMax: 10, title: e.n, court: 'arena', level: .4, players: [App.me(), App.foe(charById('sofia'))], onEnd: m => this.speed(m) }); return; } if (!s.run) s.run = { i: 0, sc: 0, seed: s.tries + 1 }; persist(); const i = s.run.i, f = this.foe(e, i, s.run.seed), me = App.me(); if (id === 'golden') me.up = {};
@@ -3532,7 +3538,7 @@ const DRILLS = [
   { id: 'react', n: 'Реакция', mode: 'machine', max: 10, goal: 'Верните 10 быстрых мячей', d: 'Пауза перед мячом каждый раз разная, сторона случайная, а мяч летит быстро. Игра измеряет, через сколько вы начали двигаться.', tips: ['Смотрите на мяч, а не на своего игрока.', 'Вернитесь в центр сразу после удара.'], rule: 'Мяч в корте 5 баллов, быстрое начало движения ещё до 5', zone: 'sides' },
   { id: 'long', n: 'Длинный розыгрыш', mode: 'rally', max: 25, goal: 'Удержите мяч 25 ударов подряд', d: 'Тренер играет с вами и постепенно усложняет. У вас три попытки, засчитывается лучшая.', tips: ['Не рискуйте: топспин в середину корта.', 'Следите за силами, не бегайте без нужды.', 'После удара возвращайтесь к центру.'], rule: 'Результат — самая длинная серия', zone: 'mid' }
 ];
-const drillOf = id => DRILLS.find(d => d.id === id) || DRILLS[0];
+const drillOf = id => DRILLS.find(d => d.id === id) || GYM.find(d => d.id === id) || DRILLS[0];
 const AC_RANK = [[0, 'Новичок'], [4, 'Ученик'], [9, 'Игрок академии'], [15, 'Мастер ударов'], [21, 'Инструктор'], [27, 'Гордость академии']];
 
 class Drill extends Match {
@@ -3674,7 +3680,7 @@ const endPlus = App.end; App.end = function (m) {
   if (one && foe && tag !== 'custom') Foes.grow(foe.id, win); if (C) { save.career.log = [[foe.short, win ? 1 : 0, sc, C.tier]].concat(Array.isArray(save.career.log) ? save.career.log : []).slice(0, 24); const q = save.career.st = Object.assign({ w: 0, l: 0, aces: 0, win: 0, long: 0 }, save.career.st); win ? q.w++ : q.l++; q.aces += m.pl[0].stats.aces; q.win += m.pl[0].stats.win; q.long = Math.max(q.long, m.longest); }
   const out = endPlus.call(this, m); if (t) { if (save.tour === t) { const a = t.rounds[r]; for (let i = 1; i < a.length / 2; i++) t.sc[r + '_' + i] = simScore(t.fmt); } else { const D = TOURS.find(x => x.id === t.id); save.thist.unshift({ id: t.id, n: D.n, r: win ? 3 : r, res: t.res, g: this.tg = TGoals.list(t).filter(g => g.ok).length, d: Cal.day() }); save.thist.length = Math.min(save.thist.length, 30); } persist(); } return out;
 };
-const playPlus = App.play; App.play = function (o) { if (o.mode === 'match' && ['career', 'tour', 'season', 'duel'].includes(o.tag) && o.players[1] && o.lv0 === undefined) { o.lv0 = o.level; o.level = clamp(o.level + Foes.boost(o.players[1].ch.id), LV_MIN, 2.2); } return playPlus.call(this, o); };
+const playPlus = App.play; App.play = function (o) { if (o.mode === 'match' && ['career', 'tour', 'season'].includes(o.tag) && o.players[1] && o.lv0 === undefined) { o.lv0 = o.level; o.level = clamp(o.level + Foes.boost(o.players[1].ch.id) * .5, LV_MIN, 1.8); } return playPlus.call(this, o); };
 const newTourB = App.newTour; App.newTour = function (id) { newTourB.call(this, id); TGoals.make(save.tour); persist(); };
 
 const oldP = { results: UI.results, profile: UI.profile, tours: UI.tours, career: UI.career, sevent: UI.sevent, bots: UI.bots, settings: UI.settings, show: UI.show, finish: UI.finishRebind };
@@ -4062,7 +4068,7 @@ const Roster = {
 /* «На вылет»: соперники всё сильнее, одно поражение заканчивает серию */
 const Surv = {
   get s() { const d = { n: 0, best: 0, runs: 0 }, v = save.surv; if (!v || typeof v !== 'object' || Array.isArray(v)) save.surv = d; for (const k in d) { const q = Math.floor(+save.surv[k]); save.surv[k] = q >= 0 && isFinite(q) ? Math.min(q, 9999) : 0; } return save.surv; },
-  lv: n => clamp(-.7 + n * .27, LV_MIN, LV_MAX),
+  lv: n => clamp(-.95 + n * .17, LV_MIN, LV_MAX),
   foe(n) { const L = Roster.list.filter(c => c.id !== save.me.char).reverse(); return n < L.length ? L[n] : L[L.length - 1 - (n * 5) % Math.min(6, L.length)]; },
   court(n) { const L = COURTS.filter(c => unlockedCourt(c.id)); return L[n % L.length].id; },
   prize: n => 15 + Math.min(n, 15) * 5,
@@ -4093,7 +4099,63 @@ Object.assign(UI, {
     return moreUI.on.call(this, a, v);
   }
 });
-window.TC3D = { GE, Adm, ADM, Foes, TGoals, statPack, statTable, Acad, DRILLS, Drill, PLAY, playOf, AI, Gfx, Sys, QUAL, Prog, Quests, Events, EVENTS, Cal, Store, THEMES, passOf, lvOf, LV_SUM, Q_DAY, Q_WEEK, EMOTES2, ENTRIES, AURAS, FX, MODELS, SHOES, SOCKS, HATS, BANNERS, FRAMES, TOURS, findSrc, srcText, FXF, Athlete, Talk, TALK, Buddy, Wow, WOW, BOTS, aiParams, Net, Finder, Prem, PREM, NetMatch, Rank, Rivals, Season, SEASON, CM, Comm, COMM, Show, WX, FACES, HAIRS, HAIR_COL, TONES, WEAR, mineChar, newMine, syncMine, CAREER, ACH, Meta, KITS, RACKETS, BANDS, BALLS, Pad, People, Athlete, App, UI, Input, Score, Snd, solveShot, predict, flight, bounceOn, fly, FORMATS, COURTS, CHARS, get save() { return save; }, set save(v) { save = v; }, get world() { return W3; }, Match };
+/* ============================ ПРОКАЧКА УДАРОВ ============================ */
+/* Пять тренировок. Баллы тренировки поднимают уровень удара (0–10), уровень меняет скорость и точность этого удара в матчах против компьютера */
+const GYM = [
+  { id: 'sv', gym: 1, n: 'Подача', mode: 'serve', max: 10, goal: 'Подайте 10 раз в квадрат', d: 'Тренер стоит рядом с корзиной мячей и не мешает. Целые серии подач, как на настоящей тренировке.', tips: ['Бейте, когда шкала в зелёной зоне.', 'Сначала попадайте, потом цельтесь в мишени.', 'Ведите джойстик вбок, чтобы подать в угол.'], rule: 'В квадрат 5 баллов, в мишень 8, в яблочко 10', zone: 'box', key: 'serve', sp: .012, er: .05 },
+  { id: 'sm', gym: 1, n: 'Смэш', mode: 'machine', max: 10, need: 'smash', goal: 'Забейте 10 высоких мячей сверху', d: 'Вы у сетки, а тренер бросает свечи. Мяч нужно бить над головой, пока он не упал.', tips: ['Встаньте под мяч, он должен быть чуть впереди.', 'Нажмите «УДАР» заранее и отпустите: ракетка сама встретит мяч.', 'Ведите джойстик вбок, чтобы забить в угол.'], rule: 'Смэш в корт 6 баллов, в угол 8, глубоко в угол 10', zone: 'deep', key: 'hit', sp: .015, er: .045 },
+  { id: 'fh', gym: 1, n: 'Удар справа', mode: 'machine', max: 12, need: 'fh', goal: 'Проведите 12 ударов справа', d: 'Тренер раз за разом бросает мяч вам под правую руку. Это главный удар в теннисе.', tips: ['Мяч должен оказаться справа от вас, на расстоянии руки.', 'Остановитесь перед ударом.', 'Держите кнопку дольше, чтобы ударить глубже и сильнее.'], rule: 'В корт 4 балла, за линию подачи 7, в последние 3,5 метра 10', zone: 'deep', key: 'hit', sp: .009, er: .045 },
+  { id: 'bh', gym: 1, n: 'Удар слева', mode: 'machine', max: 12, need: 'bh', goal: 'Проведите 12 ударов слева', d: 'Тренер бросает мяч под левую сторону. Соперники любят играть сюда, поэтому удар слева спасает матчи.', tips: ['Не обегайте мяч: пусть он будет слева от вас.', 'Начинайте замах раньше, чем справа.', 'Тяжело? Бейте топспином, он надёжнее.'], rule: 'В корт 4 балла, за линию подачи 7, в последние 3,5 метра 10', zone: 'deep', key: 'hit', sp: .009, er: .045 },
+  { id: 'net', gym: 1, n: 'Игра у сетки', mode: 'machine', max: 12, need: 'volley', goal: 'Отбейте 12 мячей с лёта', d: 'Вы стоите у сетки, мячи летят прямо в вас и по сторонам. Бить нужно сразу, без отскока.', tips: ['Не отходите назад, играйте с лёта.', 'Нажимайте коротко: замах здесь не нужен.', 'Ведите джойстик вбок, подальше от середины.'], rule: 'С лёта в корт 6 баллов, в сторону 8, далеко в угол 10', zone: 'deep', key: 'hit', sp: .009, er: .045 }
+];
+const Gym = {
+  get s() { if (!save.gym || typeof save.gym !== 'object' || Array.isArray(save.gym)) save.gym = {}; for (const g of GYM) { const v = save.gym[g.id]; save.gym[g.id] = num(v, 0, 99999, 0); } return save.gym; },
+  cost: l => 70 + l * 35, MAX: 10,
+  at(v) { let l = 0; while (l < this.MAX && v >= this.cost(l)) { v -= this.cost(l); l++; } return { l, v: l >= this.MAX ? 0 : Math.floor(v), n: l >= this.MAX ? 0 : this.cost(l) }; },
+  of(id) { return this.at(this.s[id]); }, lv() { const o = {}; GYM.forEach(g => { o[g.id] = this.of(g.id).l; }); return o; },
+  txt(g, l) { return l ? `Скорость +${Math.round(g.sp * l * 100)}%, ошибки −${Math.round(g.er * l * 100)}%` : 'Пока без прибавки'; },
+  done(m) {
+    const g = m.D, v = m.pct, a = this.of(g.id), pt = 10 + Math.round(v * .9); this.s[g.id] += pt; const b = this.of(g.id); m.cn = Math.round(v * .15) + (b.l - a.l) * 30; save.coins += m.cn; m.xpL = [[`Тренировка «${g.n}»`, 15 + Math.round(v * .4)]]; if (b.l > a.l) m.xpL.push([`${g.n}: уровень ${b.l}`, 40, 1]); save.st.drills = (save.st.drills || 0) + 1;
+    Prog.train(m, 0); Meta.check(); persist(); Snd.jingle(v >= 45); App.menuMusic(); UI.gymEnd(m, { v, pt, a, b });
+  }
+};
+const gymBar = q => `<div class="gbar"><i style="width:${q.n ? q.v / q.n * 100 : 100}%"></i></div>`;
+const gymB = { done: Acad.done, spot: Drill.prototype.spot, feed: Drill.prototype.feed, tb: Drill.prototype.trainBounce, strike: Drill.prototype.strike, tip: Drill.prototype.tip, adv: Acad.advice };
+Acad.done = function (m) { return m.D.gym ? Gym.done(m) : gymB.done.call(this, m); };
+Acad.advice = function (m, v) { const c = {}; if (m.D.gym) { m.lg.forEach(q => { c[q.why] = (c[q.why] || 0) + 1; }); if (c.side > 2) return m.D.id === 'fh' ? 'Мяч часто оказывался слева. Сдвигайтесь левее, чтобы он был справа от вас.' : 'Мяч часто оказывался справа. Сдвигайтесь правее, чтобы он был слева от вас.'; if (c.kind > 2) return m.D.id === 'sm' ? 'Мяч успевал опуститься. Нажимайте «УДАР» раньше, пока мяч высоко.' : 'Мяч успевал отскочить. Идите вперёд и бейте с лёта.'; if (m.D.id === 'sv' && c.wide) return 'Подача надёжная. Теперь отводите прицел к мишеням.'; } return gymB.adv.call(this, m, v); };
+Object.assign(Drill.prototype, {
+  /* Автобег подводит под нужный удар */
+  want() { return { net: { oh: 0 }, fh: { hand: 1 }, bh: { hand: -1 }, sm: this.ball.bounces ? {} : { oh: 2 } }[this.D.id] || {}; },
+  spot(p) { const id = this.D.id; return id === 'sm' ? { x: 0, z: 4.4 } : id === 'net' ? { x: 0, z: 3.1 } : gymB.spot.call(this, p); },
+  tip() { if (!this.D.gym || this.mode === 'serve') return gymB.tip.call(this); if (this.tr.n > 2) return; const e = $('#hint'); e.hidden = false; e.textContent = { sm: 'Бейте над головой, пока мяч не упал', fh: 'Пусть мяч будет справа от вас', bh: 'Пусть мяч будет слева от вас', net: 'Бейте с лёта, без отскока' }[this.D.id]; },
+  feed() {
+    const D = this.D; if (!D.gym || this.mode !== 'machine') return gymB.feed.call(this); if (this.stT < (this.gap || .9)) return; const b = this.ball, n = this.tr.n / D.max; b.hidden = false; b.held = false; b.cut = true; b.roll = false; this.serveLive = false; this.rally = 0; b.x = rnd(-.5, .5); b.y = 1.1; b.z = -COURT.L + .3; this.ht = null;
+    const o = D.id === 'sm' ? { speed: 14, top: 20, theta: 1.02, margin: 0 } : D.id === 'net' ? { speed: rnd(16, 17.5 + n * 3), top: 40, margin: .45 } : { speed: rnd(17, 18.5 + n * 2), top: rnd(90, 160), margin: .5 }, sd = D.id === 'fh' ? 1 : -1;
+    const tx = D.id === 'sm' ? rnd(-.5 - n * 1.3, .5 + n * 1.3) : D.id === 'net' ? (rnd() < .5 ? -1 : 1) * rnd(.5, 1.1 + n * .9) : sd * rnd(1.5, 2.2 + n * .9), tz = D.id === 'sm' ? rnd(5.6, 6.6) : D.id === 'net' ? rnd(8.5, 10) : rnd(7.8, 9.2); this.launch({ ch: 0, idx: 1, stats: { max: 0 } }, solveShot(b, tx, tz, o), o, { az: 0, th: 0, v: 1 }); Snd.hit(.4); this.set('rally');
+  },
+  strike(p, type, ...a) { const d = (this.ball.x - p.x) * p.side; gymB.strike.call(this, p, type, ...a); if (this.D.gym && p.idx === 0 && this.ht) this.ht.hand = d >= -.08 ? 'fh' : 'bh'; },
+  trainBounce(h, far) {
+    const D = this.D, b = this.ball, q = this.ht; if (!D.gym || this.mode !== 'machine' || h !== 0 || b.bounces > 1) return gymB.tb.call(this, h, far); const z = Math.abs(b.z), x = Math.abs(b.x); if (!(far && x <= COURT.D + R && z <= COURT.L + R)) return this.trainEnd(false, b.net && !far ? 'Сетка' : 'Аут');
+    if (D.need === 'fh' || D.need === 'bh') { if (q && q.hand !== D.need) return this.give(1, D.need === 'fh' ? 'Это удар слева' : 'Это удар справа', 'нужна другая сторона', 'side'); const p = z > 8.4 ? 10 : z > COURT.S ? 7 : 4; return this.give(p, p === 10 ? 'Глубоко!' : p === 7 ? 'Хорошо' : 'Коротко', b.kmh ? z.toFixed(1).replace('.', ',') + ' м от сетки' : '', p < 7 ? 'short' : ''); }
+    if (q && q.type !== D.need && !(D.id === 'net' && q.type === 'smash')) return this.give(2, D.need === 'smash' ? 'Это не смэш' : q.type === 'smash' ? 'Это смэш' : 'Нужно с лёта', D.need === 'smash' ? 'бейте, пока мяч высоко' : 'без отскока', 'kind'); const w = x > 2.2, p = w ? z > COURT.S ? 10 : 8 : 6; return this.give(p, p === 10 ? 'В угол!' : p === 8 ? 'В сторону!' : 'В корте', p === 6 ? 'цельтесь в сторону' : '', '');
+  }
+});
+const gymP = { play: App.play, tr: UI.training, drill: UI.drill, prof: UI.profile };
+App.play = function (o) { const h = o.players && o.players[0]; if (h) { if (h.human && !o.two && !o.net && !o.spec) h.sk = Gym.lv(); else delete h.sk; } return gymP.play.call(this, o); };
+Object.assign(UI, {
+  training() {
+    gymP.tr.call(this); const e = $('.achead'); if (!e) return; e.insertAdjacentHTML('beforebegin', `<section class="gymsec"><h3 class="sech">Прокачка ударов <small>работает в матчах против компьютера</small></h3><ol class="gym">${GYM.map(g => { const q = Gym.of(g.id); return `<li><button data-act="drill" data-arg="${g.id}"><em>${q.l}</em><span><b>${g.n}</b>${gymBar(q)}<small>${q.n ? `${q.v} из ${q.n} до уровня ${q.l + 1}` : 'Максимум!'}</small></span></button></li>`; }).join('')}</ol></section><h3 class="sech">Уроки <small>на звёзды</small></h3>`);
+  },
+  drill(id) {
+    if (id) this.drId = id; const g = drillOf(this.drId); if (!g.gym) return gymP.drill.call(this, id); const q = Gym.of(g.id); App.demo();
+    this.show('drill', head(g.n, 'training', `<span class="hinfo">Уровень ${q.l}</span>`) + `<div class="drill"><div class="panel dm1">${drillMap(g)}</div><div class="panel dt1"><p class="lbl">Тренировка</p><h3>${g.goal}</h3><p>${g.d}</p><h4>Подсказки тренера</h4><ul class="dotl">${g.tips.map(t => `<li>${t}</li>`).join('')}</ul></div>
+      <div class="panel ds1"><h3>Уровень ${q.l} <small>из ${Gym.MAX}</small></h3>${gymBar(q)}<p>${q.n ? `${q.v} из ${q.n} очков до уровня ${q.l + 1}` : 'Удар прокачан полностью.'}</p><p><b>Сейчас:</b> ${Gym.txt(g, q.l)}.${q.n ? `<br><b>Уровень ${q.l + 1}:</b> ${Gym.txt(g, q.l + 1)}.` : ''}</p><p>${g.rule}.</p>${btn('drplay', 'НА КОРТ', 'main wide', g.id)}</div></div>`);
+  },
+  gymEnd(m, r) {
+    const g = m.D, up = r.b.l > r.a.l; this.show('results', `<div class="res ${r.v >= 45 || up ? 'win' : 'lose'} dres"><p class="lbl">Тренировка: ${g.n.toLowerCase()}</p><h1>${up ? `Уровень ${r.b.l}!` : `${r.v}%`}</h1><p>+${r.pt} ${plural(r.pt, 'очко', 'очка', 'очков')} к удару. ${Gym.txt(g, r.b.l)}.</p><div class="gres">${gymBar(r.b)}<p>${r.b.n ? `${r.b.v} из ${r.b.n} до уровня ${r.b.l + 1}` : 'Прокачано полностью!'}</p></div><ol class="shots" aria-label="Баллы по попыткам">${m.lg.map(q => `<li class="s${q.p > 7 ? 3 : q.p > 4 ? 2 : q.p ? 1 : 0}">${q.p}</li>`).join('')}</ol><p class="advice"><b>Тренер:</b> ${Acad.advice(m, r.v)}</p>${this.rwPanel(m)}<div class="pair stick">${btn('rematch', 'ЕЩЁ РАЗ', 'main')}${btn('go', 'В АКАДЕМИЮ', '', 'training')}</div></div>`); this.rwAnim(m);
+  }
+});
+window.TC3D = { duelLv, Gym, GYM, GE, Adm, ADM, Foes, TGoals, statPack, statTable, Acad, DRILLS, Drill, PLAY, playOf, AI, Gfx, Sys, QUAL, Prog, Quests, Events, EVENTS, Cal, Store, THEMES, passOf, lvOf, LV_SUM, Q_DAY, Q_WEEK, EMOTES2, ENTRIES, AURAS, FX, MODELS, SHOES, SOCKS, HATS, BANNERS, FRAMES, TOURS, findSrc, srcText, FXF, Athlete, Talk, TALK, Buddy, Wow, WOW, BOTS, aiParams, Net, Finder, Prem, PREM, NetMatch, Rank, Rivals, Season, SEASON, CM, Comm, COMM, Show, WX, FACES, HAIRS, HAIR_COL, TONES, WEAR, mineChar, newMine, syncMine, CAREER, ACH, Meta, KITS, RACKETS, BANDS, BALLS, Pad, People, Athlete, App, UI, Input, Score, Snd, solveShot, predict, flight, bounceOn, fly, FORMATS, COURTS, CHARS, get save() { return save; }, set save(v) { save = v; }, get world() { return W3; }, Match };
 /* любое действие на экране выбора теннисист замечает */
 const talkOn = UI.on; UI.on = function (a, v) { const r = talkOn.call(this, a, v); if (Buddy.on) Buddy.event(a, v); return r; };
 App.boot();
